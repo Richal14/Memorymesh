@@ -15,7 +15,7 @@ export default function StoryBar({ story, captionMs, onPause, onPlay, onNext, on
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 40 }}
       transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-      className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-2xl"
+      className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-2xl lg:left-auto lg:right-6 lg:mx-0 lg:w-[min(42rem,54vw)]"
       role="region"
       aria-label="Story mode"
     >

@@ -413,3 +413,108 @@ def test_download_my_memory(client):
     assert [d["decision"] for d in data["decisions"]] == ["REPLACE", "REJECT"]
     assert "alice" not in str(data)                       # the visitor ID isn't in the file
     assert client.get("/export", headers=BOB).json()["memories"] == []
+
+
+# --- Chat and time travel (Phase C) ---------------------------------------------------------
+
+def chat(client, message, source="me", headers=None):
+    """POST /chat and return the JSON reply."""
+    response = client.post("/chat", json={"message": message, "source": source},
+                           headers=headers or {})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_chat_remembers_several_facts_in_order(client):
+    reply = chat(client, "Hey! I live in Delhi since 2024. I moved to Pune and I work at TCS now.")
+    assert [r["decision"]["action"] for r in reply["results"]] == ["ADD", "REPLACE", "ADD"]
+    # Each memory keeps the words it came from (dates included, chat openers dropped).
+    assert [r["memory"]["text"] for r in reply["results"]] == [
+        "I live in Delhi since 2024", "I moved to Pune", "I work at TCS",
+    ]
+    assert reply["answer"] is None and reply["not_understood"] == []
+
+
+def test_chat_answers_questions_after_learning(client):
+    reply = chat(client, "I live in Goa. Where do I live?")
+    assert reply["results"][0]["card"]["title"] == "New: Richal lives in Goa."
+    assert reply["answer"]["answer"] == "Richal lives in Goa."
+    assert reply["answer"]["based_on_text"].startswith("Based on: you")
+
+
+def test_chat_question_only(client):
+    chat(client, "I drink tea at home")
+    reply = chat(client, "what do I drink at home")       # no "?" needed
+    assert reply["results"] == []
+    assert reply["answer"]["answer"] == "Richal drinks tea at home."
+
+
+def test_chat_explains_what_it_did_not_understand(client):
+    reply = chat(client, "I like chess. lol what. I don't drink coffee anymore")
+    assert [r["memory"]["value"] for r in reply["results"]] == ["chess"]
+    reasons = {item["text"]: item["reason"] for item in reply["not_understood"]}
+    assert reasons["lol what"] == "I couldn't turn this into a fact."
+    assert "only remember what's true" in reasons["I don't drink coffee"]
+
+
+def test_chat_carries_dependency_warnings(client):
+    chat(client, "Server A runs Python 3.11 since 2025. Library X needs Python 3.11 on Server A.")
+    reply = chat(client, "Server A migrated to Python 3.12")
+    assert reply["results"][0]["warnings"][0]["message"].startswith("⚠️ Library X may break")
+
+
+def test_chat_source_and_privacy(client):
+    chat(client, "I live in Pune", headers=ALICE)
+    reply = chat(client, "Richal lives in Chennai", source="unknown", headers=ALICE)
+    assert reply["results"][0]["card"]["colour"] == "red"
+    assert chat(client, "Where do I live?", headers=BOB)["answer"]["answer"].startswith("My memory is empty")
+
+
+def test_chat_empty_message_is_refused(client):
+    assert client.post("/chat", json={"message": "   "}).status_code == 422
+
+
+def test_time_travel_topics(client):
+    chat(client, "I live in Delhi since 2024. I moved to Pune in March 2026.")
+    chat(client, "Richal lives in Mumbai", source="unknown")      # rejected: never shown
+    chat(client, "I work at Infosys since June 2025")
+
+    past = client.get("/topics?as_of=2025-01-15").json()
+    assert [t["title"] for t in past] == ["Where Richal lives"]     # the job hadn't started
+    [lives] = past
+    assert [(l["value"], l["state"]) for l in lives["lines"]] == [("Delhi", "current")]
+    assert lives["story"] == "On 15 Jan 2025: Richal lived in Delhi."
+
+    later = {t["title"]: t for t in client.get("/topics?as_of=2026-04-01").json()}
+    assert [(l["value"], l["state"]) for l in later["Where Richal lives"]["lines"]] == [
+        ("Delhi", "old"), ("Pune", "current"),
+    ]
+    assert later["Where Richal works"]["current"] == ["Infosys"]
+
+
+def test_time_travel_hides_reviews(client):
+    chat(client, "Server A runs Python 3.11 since 2025. Library X needs Python 3.11 on Server A.")
+    chat(client, "Server A migrated to Python 3.12")
+    today = {t["title"]: t for t in client.get("/topics").json()}
+    assert today["What Library X needs"]["lines"][0]["needs_review"] is True
+    # Viewed from the past, the warning (which is about today) isn't shown.
+    import datetime
+    when = datetime.date.today().isoformat()
+    past = {t["title"]: t for t in client.get(f"/topics?as_of={when}").json()}
+    assert past["What Library X needs"]["lines"][0]["needs_review"] is False
+
+
+def test_timeline_range(client):
+    import datetime
+    today = datetime.date.today().isoformat()
+    assert client.get("/timeline").json() == {"start": today, "end": today, "dates": []}
+    chat(client, "I live in Delhi since 2024. I moved to Pune in March 2026.")
+    chat(client, "Richal lives in Mumbai in 2020", source="unknown")  # rejected: not on the line
+    data = client.get("/timeline").json()
+    assert data["start"] == "2024-01-01"
+    assert data["dates"] == ["2024-01-01", "2026-03-01"]
+    assert data["end"] >= today
+
+
+def test_time_travel_rejects_bad_dates(client):
+    assert client.get("/topics?as_of=not-a-date").status_code == 422

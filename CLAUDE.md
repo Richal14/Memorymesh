@@ -57,15 +57,19 @@ dev.py                  ONE command for everything: `python dev.py` starts the A
                         run, stops both on Ctrl+C (taskkill /T on Windows)
 web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend (the
                         main UI). Talks to the API through Vite's /api proxy
-  src/App.jsx           Page layout + play(): the step-by-step animation story
-  src/components/       Hero, Stats (count-up), FactInput (chips, source picker),
-                        EventBanner, DemoBar, TopicCard (Now/History/Ignored + all
-                        per-decision animations), FlyingFact, AskChat, MemoryGraph,
-                        StoryBar + StorySummary (Story mode, confetti), HowItWorks
+  src/App.jsx           Layout (hero → split screen → How it works) + play(): the
+                        step-by-step animation story; chat, Story mode, time travel
+  src/components/       ChatPanel (chat: facts + questions, examples, who-said-it,
+                        voice, result cards), BrainPanel (stats, TimeTravel, topic
+                        cards, graph), TopicCard (Now/History/Ignored + all animations),
+                        Hero, Stats, TimeTravel, Welcome (3-step intro), DemoBar,
+                        FlyingFact, MemoryGraph, StoryBar + StorySummary, HowItWorks,
+                        MemoryToolbar
   src/lib/api.js        Every fetch to the backend
   src/lib/look.js       Neon colours + plain-English captions
 api.py                  FastAPI backend: create_app(db_path) + module-level `app`.
-                        POST /facts, GET /topics, POST /ask, GET /stats, GET /graph,
+                        POST /chat, POST /facts, GET /topics (?as_of=), GET /timeline,
+                        POST /ask, GET /stats, GET /graph,
                         GET /demo, POST /demo/next, GET /reviews, GET /export,
                         POST /reset; ?space=main|demo; X-Visitor-Id header
 app.py                  Streamlit UI (kept as a backup front end; works on its own).
@@ -140,6 +144,35 @@ screenshots/            Screenshots of the app (for README / pitch)
   saved as `memorymesh-YYYY-MM-DD.json`, no visitor ID inside) and 🗑 Clear (confirms).
 - Tests that open two connections to one FILE must commit writes (`with conn:`),
   or the second connection gets "database is locked". The API shares one connection.
+
+### Split-screen UI (Phase C)
+
+- Left: `ChatPanel` → `POST /chat` (`service.chat`): statements go through
+  `extract_facts` (each fact keeps its own words as `text`) and are remembered in
+  order; the LAST question is answered after that. Not-understood parts come back
+  with a reason. The assistant reply = result cards (+ amber dependency warnings),
+  a typed answer + "Based on…", and "🤔" lines. Conversations are kept per space in
+  App state (not saved: a reload shows the greeting again; the MEMORY is saved).
+- Right: `BrainPanel`. Every fact in a reply runs through `play()` in order, flying
+  from the chat input (`inputRef` is the input wrapper) to its card.
+- Time travel: `TimeTravel` slider over `GET /timeline` (first true day → today, with
+  dots on change days, ◀ ▶ jump between them, debounced 140 ms). `GET /topics?as_of=`
+  → `service.topics_as_of`: hides facts not yet true and rejected ones, recomputes
+  Now/History for that day, drops "needs review" (about today), past-tense story.
+  Stats and the graph stay "today" (a note says so).
+- Phones (< lg): a "💬 Chat / 🧠 Memory" tab switch; the fly-in is skipped when either
+  end is hidden (`offsetParent` null). Result cards have "See it in your memory ›".
+- BOTH grid columns need `min-w-0`: otherwise the 640px graph widens the grid item and
+  phones zoom the whole page out (it happened: 681px page on a 375px phone).
+- Welcome: 3 steps on the first visit (localStorage `mm-welcomed`), "?" reopens it;
+  Esc closes, ← → move. Voice: browser speech recognition (button hidden if missing),
+  friendly errors for blocked mic / no speech / offline.
+- Accessibility: skip link, chat is `role=log aria-live=polite`, typed answers give
+  screen readers the full text once (`sr-only`), "Who said it?" is a radiogroup with
+  arrow keys, slider has `aria-valuetext`, visible `:focus-visible` ring everywhere.
+  Checked: all 31 controls have accessible names.
+- Help/Motion buttons float top-right on ≥ sm; on phones they sit in the page header
+  (floating at the bottom covered the Send button).
 
 ### Dependencies (`dependencies.py`, step 5 of `engine.add_fact`)
 

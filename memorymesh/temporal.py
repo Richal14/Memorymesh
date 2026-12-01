@@ -48,10 +48,10 @@ def question_period(text: str, today: date | None = None) -> tuple[str, Period |
     today = today or date.today()
     match = EXACT.search(text)
     if match and (found := _safe_date(int(match[1]), int(match[2]), int(match[3]))):
-        period = Period(found, found, _label_day(found))
+        period = Period(found, found, label_day(found))
     elif (match := DAY_MONTH_YEAR.search(text)) and (
             found := _safe_date(int(match[3]), MONTHS[match[2][:3].lower()], int(match[1]))):
-        period = Period(found, found, _label_day(found))
+        period = Period(found, found, label_day(found))
     elif match := MONTH_YEAR.search(text):
         year, month = int(match[2]), MONTHS[match[1][:3].lower()]
         start = _safe_date(year, month, 1)
@@ -68,7 +68,7 @@ def question_period(text: str, today: date | None = None) -> tuple[str, Period |
     return text[: match.start()] + " " + text[match.end():], period
 
 
-def _label_day(iso: str) -> str:
+def label_day(iso: str) -> str:
     """"2025-03-01" -> "1 Mar 2025"."""
     year, month, day_ = iso.split("-")
     name = [k for k, v in MONTHS.items() if v == int(month)][0].title()

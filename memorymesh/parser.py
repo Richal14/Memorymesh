@@ -10,7 +10,7 @@ parse_with_llm(). Neither function changes the memory itself.
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from memorymesh import config, llm
@@ -389,6 +389,7 @@ class ChatExtraction:
 
     facts: list[Parsed]
     not_understood: list[tuple[str, str]]  # (the text, a friendly reason)
+    texts: list[str] = field(default_factory=list)  # the words each fact came from
 
 
 def _try(sentence: str, name: str, today: date | None) -> Parsed | ParseError:
@@ -403,7 +404,7 @@ def extract_facts(message: str, name: str, today: date | None = None) -> ChatExt
     """Find every fact in a chat message, e.g.
     "Hey! I moved to Pune last week and I work at TCS now." -> two facts.
     """
-    facts, skipped = [], []
+    facts, skipped, texts = [], [], []
     # Sentences first (". ! ? ;" or new lines), then "…and I…" inside each.
     for sentence in re.split(r"(?<=[.!?;])\s+|\n+", message):
         if not clean(sentence):
@@ -418,10 +419,11 @@ def extract_facts(message: str, name: str, today: date | None = None) -> ChatExt
         for part, result in zip(parts, results):
             if isinstance(result, Parsed):
                 facts.append(result)
+                texts.append(clean(part))
             else:
                 reason = str(result) if result.friendly else "I couldn't turn this into a fact."
                 skipped.append((clean(part), reason))
-    return ChatExtraction(facts, skipped)
+    return ChatExtraction(facts, skipped, texts)
 
 
 def normalize_word(text: str) -> str:

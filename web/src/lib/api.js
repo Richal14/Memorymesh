@@ -54,6 +54,9 @@ const post = (path, body) =>
 // "space" is "main" (your memory) or "demo" (the guided demo's own memory).
 export const api = {
   addFact: (space, sentence, source) => post(`/facts?space=${space}`, { sentence, source }),
+  chat: (space, message, source) => post(`/chat?space=${space}`, { message, source }),
+  topicsAsOf: (space, day) => request(`/topics?space=${space}&as_of=${day}`), // time travel
+  timeline: (space) => request(`/timeline?space=${space}`),
   topics: (space) => request(`/topics?space=${space}`),
   stats: (space) => request(`/stats?space=${space}`),
   graph: (space) => request(`/graph?space=${space}`),
@@ -79,10 +82,11 @@ export async function downloadMemory(space) {
 
 // Load everything the page shows, all at once.
 export async function loadEverything(space) {
-  const [topics, stats, graph] = await Promise.all([
+  const [topics, stats, graph, timeline] = await Promise.all([
     api.topics(space),
     api.stats(space),
     api.graph(space),
+    api.timeline(space),
   ])
-  return { topics, stats, graph }
+  return { topics, stats, graph, timeline }
 }

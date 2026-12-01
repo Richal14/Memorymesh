@@ -5,8 +5,10 @@ Run it with:
 Then open http://127.0.0.1:8000/docs to try every endpoint in your browser.
 
 Endpoints
+    POST /chat        a chat message -> every fact remembered + any question answered
     POST /facts       sentence + who said it  -> decision, result card, updated topic
-    GET  /topics      every topic as a friendly story (newest first)
+    GET  /topics      every topic as a friendly story (?as_of=DATE: time travel)
+    GET  /timeline    date range for the time-travel slider
     POST /ask         question -> answer + what it was based on
     GET  /stats       Remembered / Updated / Ignored / Decisions counts
     GET  /graph       nodes (memories) + links (decisions) for a chart
@@ -182,6 +184,32 @@ class AskOut(BaseModel):
     based_on: list[BasedOnOut]
 
 
+class ChatIn(BaseModel):
+    """One chat message: facts and/or a question, in plain English."""
+
+    message: str = Field(..., examples=["Hey! I moved to Pune last week and I work at TCS now."])
+    source: Who = Field("me", description="Who said this: me, colleague, website or unknown.")
+    name: str | None = None
+    use_llm: bool | None = None
+
+
+class NotUnderstoodOut(BaseModel):
+    text: str
+    reason: str
+
+
+class ChatOut(BaseModel):
+    results: list[FactResult] = Field(description="One result per fact found, in order.")
+    answer: AskOut | None = Field(None, description="The answer, if the message asked something.")
+    not_understood: list[NotUnderstoodOut] = Field(description="Parts that weren't facts, with why.")
+
+
+class TimelineOut(BaseModel):
+    start: str = Field(description="First day anything was true (for the time-travel slider).")
+    end: str = Field(description="Today, or the last known day if later.")
+    dates: list[str] = Field(description="Days when something started or stopped being true.")
+
+
 class StatsOut(BaseModel):
     remembered: int
     updated: int
@@ -301,10 +329,32 @@ def create_app(db_path: str | None = None) -> FastAPI:
             return service.remember(c, fact, use_llm)
 
     @app.get("/topics", response_model=list[TopicOut])
-    def topics(space: Space = SPACE_QUERY, visitor: str = VISITOR):
-        """Every topic as a short story, most recently changed first."""
+    def topics(space: Space = SPACE_QUERY, visitor: str = VISITOR,
+               as_of: date | None = Query(None, description="Time travel: what was true on this day.")):
+        """Every topic as a short story, most recently changed first.
+
+        With ?as_of=2025-06-01 you get the memory as it was on that day.
+        """
         with memory(space, visitor) as c:
+            if as_of:
+                return service.topics_as_of(c, as_of.isoformat())
             return service.all_topics(c)
+
+    @app.get("/timeline", response_model=TimelineOut)
+    def timeline(space: Space = SPACE_QUERY, visitor: str = VISITOR):
+        """The date range for the time-travel slider."""
+        with memory(space, visitor) as c:
+            return service.timeline(c)
+
+    @app.post("/chat", response_model=ChatOut)
+    def chat(chat_in: ChatIn, space: Space = SPACE_QUERY, visitor: str = VISITOR):
+        """Talk naturally: every fact in the message is remembered, questions are answered."""
+        try:
+            with memory(space, visitor) as c:
+                return service.chat(c, chat_in.message, chat_in.source, chat_in.name,
+                                    llm_allowed(chat_in.use_llm))
+        except ValueError as error:  # e.g. an empty message
+            raise HTTPException(status_code=422, detail=str(error)) from error
 
     @app.post("/ask", response_model=AskOut)
     def ask_memory(ask_in: AskIn, space: Space = SPACE_QUERY, visitor: str = VISITOR):

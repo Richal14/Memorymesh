@@ -7,12 +7,15 @@ the engine's job.
 """
 
 import os
+import re
 from dataclasses import replace
+from datetime import date
 
-from memorymesh import ask, db, dependencies, phrasing
+from memorymesh import ask, db, dependencies, phrasing, temporal
 from memorymesh.engine import add_fact, now_iso
 from memorymesh.models import ACTIVE, REJECT, REJECTED, SUPERSEDED, Fact, Memory
-from memorymesh.parser import Parsed, ParseError, parse_sentence, parse_with_llm
+from memorymesh.parser import Parsed, ParseError, extract_facts, parse_sentence, parse_with_llm
+from memorymesh.rules import day
 
 # "Who said this?" choices -> (source stored in memory, default confidence).
 # Same mapping as the Streamlit app.
@@ -337,4 +340,132 @@ def export(conn) -> dict:
         "decisions": [vars(c) for c in reversed(db.list_conflicts(conn))],
         "dependencies": [vars(d) for d in db.list_dependencies(conn)],
         "reviews": [vars(r) for r in reversed(db.list_reviews(conn))],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Chat: one message can hold several facts AND a question
+# ---------------------------------------------------------------------------
+# A sentence that asks something: ends with "?" or starts like a question.
+QUESTION = re.compile(
+    r"\?\s*$|^\s*(?:who|what|where|when|why|how|which|whose|does|do|did|is|are|was|were|"
+    r"can|could|will|would|should|tell me|show me|list)\b",
+    re.I,
+)
+
+
+def is_question(sentence: str) -> bool:
+    """True for "Where do I live?" or "tell me about Server A"."""
+    return bool(QUESTION.search(sentence))
+
+
+def fact_from_parsed(parsed: Parsed, text: str, who: str = "me") -> Fact:
+    """Turn what the parser understood into a Fact, with who said it."""
+    source, confidence = WHO_SAID[who]
+    return Fact(
+        subject=parsed.subject, attribute=parsed.attribute, value=parsed.value, text=text,
+        context=parsed.context, source=source, confidence=confidence,
+        valid_from=parsed.valid_from, depends_on=parsed.depends_on,
+    )
+
+
+def chat(conn, message: str, who: str = "me", name: str | None = None,
+         use_llm: bool = False) -> dict:
+    """Handle one chat message: remember every fact in it, answer any question.
+
+    "I moved to Pune and I work at TCS now. Where do I live?"
+      -> two facts remembered (in order), then the question answered.
+    """
+    name = (name or "").strip() or default_name()
+    message = (message or "").strip()
+    if not message:
+        raise ParseError("Please type something, e.g. “I live in Pune”.")
+
+    # Questions and statements are handled separately, sentence by sentence.
+    sentences = [s for s in re.split(r"(?<=[.!?;])\s+|\n+", message) if s.strip()]
+    questions = [s for s in sentences if is_question(s)]
+    statements = " ".join(s for s in sentences if not is_question(s))
+
+    results, not_understood = [], []
+    if statements:
+        found = extract_facts(statements, name)
+        for parsed, text in zip(found.facts, found.texts):
+            results.append(remember(conn, fact_from_parsed(parsed, text, who), use_llm))
+        for text, reason in found.not_understood:
+            parsed = None
+            if use_llm and not reason.startswith("I can only"):
+                try:
+                    parsed = parse_with_llm(text, name)  # the AI gets a try
+                except Exception:
+                    parsed = None
+            if parsed:
+                results.append(remember(conn, fact_from_parsed(parsed, text, who), use_llm))
+            else:
+                not_understood.append({"text": text, "reason": reason})
+
+    # Answer the last question, AFTER the new facts are in memory.
+    answer = ask_question(conn, questions[-1], name, use_llm) if questions else None
+    return {"results": results, "answer": answer, "not_understood": not_understood}
+
+
+# ---------------------------------------------------------------------------
+# Time travel: what was true on a given day
+# ---------------------------------------------------------------------------
+def topics_as_of(conn, when: str) -> list[dict]:
+    """Every topic as it was on day `when` (ISO date), newest topic first.
+
+    Facts that hadn't started yet are hidden, rejected facts are hidden (they
+    were never believed), and "needs review" flags are left out because they
+    are about today. Topics with nothing true on that day are left out.
+    """
+    memories = db.list_memories(conn)
+    conflicts = db.list_conflicts(conn)
+    by_id = {m.id: m for m in memories}
+    views = []
+    for subject, attribute in phrasing.topics_newest_first(memories):
+        view = topic_view(conn, subject, attribute, memories, conflicts)
+        history = db.history(conn, subject, attribute)
+        believed = {m.id for m in temporal.believed_on(history, when)}
+        lines = []
+        for line in view["lines"]:
+            memory = by_id[line["id"]]
+            if memory.status == REJECTED or day(memory.valid_from) > when:
+                continue
+            start = phrasing.friendly_date(memory.valid_from)
+            if memory.id in believed:
+                state, note = "current", f"since {start}"
+            elif memory.valid_to:
+                state, note = "old", f"{start} – {phrasing.friendly_date(memory.valid_to)}"
+            else:
+                state, note = "old", f"from {start}, more detail added later"
+            lines.append({**line, "state": state, "note": note,
+                          "needs_review": False, "review": None})
+        current = [by_id[line["id"]] for line in lines if line["state"] == "current"]
+        if not current:
+            continue
+        label = temporal.label_day(when)
+        view.update(
+            lines=lines,
+            current=[line["value"] for line in lines if line["state"] == "current"],
+            story=f"On {label}: " + " ".join(phrasing.sentence(m, past=True) + "." for m in current),
+        )
+        views.append(view)
+    return views
+
+
+def timeline(conn) -> dict:
+    """The range for the time-travel slider: first known date → today, plus change days."""
+    days = set()
+    for memory in db.list_memories(conn):
+        if memory.status == REJECTED:
+            continue
+        days.add(day(memory.valid_from))
+        if memory.valid_to:
+            days.add(day(memory.valid_to))
+    today = date.today().isoformat()
+    ordered = sorted(days)
+    return {
+        "start": ordered[0] if ordered else today,
+        "end": max(ordered[-1], today) if ordered else today,
+        "dates": ordered,  # days when something started or stopped being true
     }

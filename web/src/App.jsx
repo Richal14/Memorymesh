@@ -1,32 +1,49 @@
-// The whole page, top to bottom:
-//   hero → stats → input (+ chips + source picker) → "what happened" banner
-//   → topic cards → ask chat → memory graph
+// The whole page:
+//   hero (title + Story mode)  →  split screen:
+//     left:  chat ("Talk to MemoryMesh")  — facts and questions in one place
+//     right: memory brain — numbers, time travel, live topic cards, graph
+//   →  How it works  →  footer
+// On phones the two halves become tabs: 💬 Chat / 🧠 Memory.
 //
 // The interesting part is play(): after the backend has decided what to do with
 // a new fact, it runs the animation as a little story, step by step
 // (see the "stages" explained at the top of TopicCard.jsx).
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'framer-motion'
+import { AnimatePresence, MotionConfig } from 'framer-motion'
 import { api, downloadMemory, loadEverything } from './lib/api'
 import { neonFor, topicKey } from './lib/look'
 import Background from './components/Background'
 import Hero from './components/Hero'
-import Stats from './components/Stats'
-import FactInput from './components/FactInput'
-import EventBanner from './components/EventBanner'
+import ChatPanel from './components/ChatPanel'
+import BrainPanel from './components/BrainPanel'
 import DemoBar from './components/DemoBar'
-import TopicCard from './components/TopicCard'
-import AskChat from './components/AskChat'
-import MemoryGraph from './components/MemoryGraph'
 import FlyingFact from './components/FlyingFact'
 import StoryBar from './components/StoryBar'
 import StorySummary from './components/StorySummary'
 import HowItWorks from './components/HowItWorks'
 import MemoryToolbar from './components/MemoryToolbar'
+import Welcome from './components/Welcome'
 
 const EMPTY_STATS = { remembered: 0, updated: 0, ignored: 0, decisions: 0, topics: 0 }
+const TODAY = new Date().toISOString().slice(0, 10)
+const EMPTY_TIMELINE = { start: TODAY, end: TODAY, dates: [] }
 const CAPTION_MS = 2600 // how long Story mode shows a caption before the fact arrives
 const BETWEEN_MS = 1300 // pause after each fact, so the animation can be watched
+
+// The first message in each conversation.
+const GREETING = {
+  main: {
+    id: 'hello', role: 'assistant',
+    intro: "Hi! I'm MemoryMesh. Tell me facts in plain English, like “I moved to Pune last week”. "
+      + "I'll keep them up to date, spot contradictions and explain every decision. "
+      + 'You can also ask me questions. Try an example below!',
+  },
+  demo: {
+    id: 'hello-demo', role: 'assistant',
+    intro: "This is the demo memory. Watch Richal's story arrive one fact at a time; "
+      + 'your own memory is not touched.',
+  },
+}
 
 // Animations on or off. Starts from the computer's "reduce motion" setting,
 // unless the person already chose with the Motion switch (remembered in the browser).
@@ -37,6 +54,12 @@ function initialMotion() {
   } catch { /* storage blocked: fall through */ }
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full'
 }
+
+// Show the welcome only on the first visit.
+function firstVisit() {
+  try { return !localStorage.getItem('mm-welcomed') } catch { return false }
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // Wait until React has drawn the latest changes on screen. Browsers stop
 // drawing frames in hidden tabs, so never wait more than 150 ms for it.
@@ -44,33 +67,28 @@ const afterPaint = () => Promise.race([
   new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   sleep(150),
 ])
-
-// A section heading, with optional buttons on the right (`action`).
-function SectionTitle({ children, sub, action }) {
-  return (
-    <div className="mb-4 mt-14 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <h2 className="text-3xl font-bold">{children}</h2>
-        {sub && <span className="text-white/45">{sub}</span>}
-      </div>
-      {action}
-    </div>
-  )
-}
+let messageCounter = 0
+const newId = () => `m${++messageCounter}`
 
 export default function App() {
   const [space, setSpace] = useState('main') // "main" or "demo"
   const [topics, setTopics] = useState([])
   const [stats, setStats] = useState(EMPTY_STATS)
   const [graph, setGraph] = useState({ nodes: [], links: [] })
+  const [timeline, setTimeline] = useState(EMPTY_TIMELINE)
+  const [asOf, setAsOf] = useState(null) // time travel: a day, or null for today
+  const [pastTopics, setPastTopics] = useState([])
+  const [messages, setMessages] = useState({ main: [GREETING.main], demo: [GREETING.demo] })
   const [event, setEvent] = useState(null) // what just happened (drives the animations)
   const [flight, setFlight] = useState(null) // the fact currently flying to its card
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [demo, setDemo] = useState(null) // guided demo progress
+  const [demo, setDemo] = useState(null) // step-by-step demo progress
   const [motionPref, setMotionPref] = useState(initialMotion)
   const [story, setStory] = useState(null) // Story mode: { status, phase, current, total, caption }
   const [summary, setSummary] = useState(null) // the "Story complete" totals
+  const [tab, setTab] = useState('chat') // phones only: which half is shown
+  const [welcome, setWelcome] = useState(firstVisit)
   const inputRef = useRef(null)
   const landFlight = useRef(() => {})
 
@@ -93,24 +111,59 @@ export default function App() {
     try { localStorage.setItem('mm-motion', next) } catch { /* not important */ }
   }
 
+  function closeWelcome() {
+    setWelcome(false)
+    try { localStorage.setItem('mm-welcomed', '1') } catch { /* not important */ }
+  }
+
   const show = useCallback((data) => {
     setTopics(data.topics)
     setStats(data.stats)
     setGraph(data.graph)
+    setTimeline(data.timeline)
   }, [])
 
   // Load everything when the page opens or the memory space changes.
   useEffect(() => {
+    setAsOf(null)
     loadEverything(space).then(show).catch((e) => setError(e.message))
   }, [space, show])
 
+  // Time travel: load the memory as it was on the chosen day.
+  useEffect(() => {
+    if (!asOf) return
+    let current = true
+    api.topicsAsOf(space, asOf)
+      .then((data) => { if (current) setPastTopics(data) })
+      .catch((e) => setError(e.message))
+    return () => { current = false }
+  }, [asOf, space])
+
+  // ---------------------------------------------------------------------------
+  // The conversation (one per memory space)
+  // ---------------------------------------------------------------------------
+  const addMessages = (inSpace, items) =>
+    setMessages((all) => ({ ...all, [inSpace]: [...all[inSpace], ...items] }))
+  const patchMessage = (inSpace, id, patch) =>
+    setMessages((all) => ({ ...all, [inSpace]: all[inSpace].map((m) => (m.id === id ? { ...m, ...patch } : m)) }))
+  const markTyped = useCallback((id) =>
+    setMessages((all) => ({
+      main: all.main.map((m) => (m.id === id ? { ...m, typed: true } : m)),
+      demo: all.demo.map((m) => (m.id === id ? { ...m, typed: true } : m)),
+    })), [])
+
+  // ---------------------------------------------------------------------------
+  // Animations
+  // ---------------------------------------------------------------------------
   // Fly a glowing copy of the fact from the input box to its chip, then resolve.
   async function fly(event) {
     const targetId = event.duplicate ? event.relatedId : event.memoryId
     const target = document.querySelector(`[data-mem-id="${targetId}"]`)
-    if (!target || !inputRef.current || motionRef.current === 'reduced') return
-    // If the chip is off screen, scroll just enough to show it ("nearest"),
-    // so the input box usually stays in view too.
+    const input = inputRef.current
+    // Nothing to fly between if either end is hidden (e.g. the other tab on a phone).
+    if (!target || !input || !target.offsetParent || !input.offsetParent
+        || motionRef.current === 'reduced') return
+    // If the chip is off screen, scroll just enough to show it ("nearest").
     const box = target.getBoundingClientRect()
     if (box.top < 0 || box.bottom > window.innerHeight) {
       target.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -120,7 +173,7 @@ export default function App() {
       landFlight.current = resolve
       setFlight({
         text: event.value,
-        from: inputRef.current.getBoundingClientRect(),
+        from: input.getBoundingClientRect(),
         to: target.getBoundingClientRect(),
         colour: neonFor(event.card.colour),
       })
@@ -167,27 +220,52 @@ export default function App() {
     }
   }
 
-  async function remember(sentence, source) {
-    if (busy) return false
+  // ---------------------------------------------------------------------------
+  // Chat: send a message; every fact animates in, any question is answered
+  // ---------------------------------------------------------------------------
+  async function sendMessage(text, source) {
+    if (busy || story) return false
     setBusy(true)
     setError('')
+    setAsOf(null) // back to today, so the change can be seen
+    const reply = newId()
+    addMessages(space, [
+      { id: newId(), role: 'user', text, source },
+      { id: reply, role: 'assistant', pending: true },
+    ])
     try {
-      await play(await api.addFact(space, sentence, source))
+      const data = await api.chat(space, text, source)
+      patchMessage(space, reply, {
+        pending: false, results: data.results, answer: data.answer, notUnderstood: data.not_understood,
+      })
+      for (const result of data.results) await play(result)
       return true
     } catch (e) {
-      setError(e.message)
+      patchMessage(space, reply, { pending: false, error: e.message })
       return false
     } finally {
       setBusy(false)
     }
   }
 
+  // Show a demo fact in the demo conversation, as if it had been typed.
+  function addDemoExchange(reply) {
+    addMessages('demo', [
+      { id: newId(), role: 'user', text: reply.fact_text, saidBy: reply.said_by },
+      { id: newId(), role: 'assistant', results: [reply.result] },
+    ])
+  }
+
+  // ---------------------------------------------------------------------------
+  // Step-by-step demo ("Step through it myself")
+  // ---------------------------------------------------------------------------
   async function startDemo() {
     setBusy(true)
     setError('')
     try {
       await api.reset('demo') // the demo has its own memory; start it fresh
       setEvent(null)
+      setMessages((all) => ({ ...all, demo: [GREETING.demo] }))
       setDemo({ step: 0, total: 12, done: false, nextFact: null })
       setSpace('demo')
     } catch (e) {
@@ -202,7 +280,10 @@ export default function App() {
     setError('')
     try {
       const reply = await api.demoNext()
-      if (reply.result) await play(reply.result)
+      if (reply.result) {
+        addDemoExchange(reply)
+        await play(reply.result)
+      }
       setDemo({ step: reply.step, total: reply.total, done: reply.done, nextFact: reply.next_fact })
     } catch (e) {
       setError(e.message)
@@ -253,7 +334,10 @@ export default function App() {
     setBusy(true)
     try {
       const reply = await api.demoNext()
-      if (reply.result) await play(reply.result, 'demo')
+      if (reply.result) {
+        addDemoExchange(reply)
+        await play(reply.result, 'demo')
+      }
       if (!reply.done && !storyPlaying.current && !storyCancelled.current) {
         // Paused: show what comes next while waiting.
         setStory((s) => s && { ...s, phase: 'caption', current: reply.step + 1, caption: reply.next_caption })
@@ -307,12 +391,13 @@ export default function App() {
     try {
       await api.reset('demo') // Story mode always starts from an empty demo memory
       const status = await api.demoStatus()
+      setMessages((all) => ({ ...all, demo: [GREETING.demo] }))
       setSpace('demo')
       show(await loadEverything('demo'))
       storyCancelled.current = false
       storyPlaying.current = true
       setStory({ status: 'playing', phase: 'caption', current: 1, total: status.total, caption: status.next_caption })
-      inputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      document.getElementById('workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       runStory()
     } catch (e) {
       setError(e.message)
@@ -372,20 +457,23 @@ export default function App() {
     setDemo({ step: 12, total: 12, done: true, nextFact: null })
   }
 
-  // "Clear": erase this browser's memory (only this space). Asks first.
+  // ---------------------------------------------------------------------------
+  // Clear / Download
+  // ---------------------------------------------------------------------------
   async function clearMemory() {
     const what = space === 'demo' ? 'the demo memory' : 'everything you told MemoryMesh on this browser'
     if (!window.confirm(`Clear ${what}? This can't be undone. Tip: press "Download" first to keep a copy.`)) return
     try {
       await api.reset(space)
       setEvent(null)
+      setAsOf(null)
+      setMessages((all) => ({ ...all, [space]: [GREETING[space]] }))
       show(await loadEverything(space))
     } catch (e) {
       setError(e.message)
     }
   }
 
-  // "Download": save this memory as a .json file.
   async function downloadMyMemory() {
     try {
       await downloadMemory(space)
@@ -394,75 +482,91 @@ export default function App() {
     }
   }
 
+  const reduced = motionPref === 'reduced'
+  const tabButton = (id, label) => (
+    <button role="tab" aria-selected={tab === id} aria-controls={id === 'chat' ? 'chat' : 'memory'}
+      onClick={() => setTab(id)}
+      className={`flex-1 rounded-xl px-4 py-2 font-semibold ${tab === id ? 'bg-white/15 text-white' : 'text-white/55'}`}>
+      {label}
+    </button>
+  )
+
   return (
-    <MotionConfig reducedMotion={motionPref === 'reduced' ? 'always' : 'never'}>
+    <MotionConfig reducedMotion={reduced ? 'always' : 'never'}>
+      <a href="#chat" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-xl focus:bg-ink focus:px-4 focus:py-2">
+        Skip to the chat
+      </a>
       <Background />
       <FlyingFact flight={flight} onDone={() => landFlight.current()} />
 
-      {/* Motion on/off switch: top right (bottom right on phones, hidden there
-          while the Story bar uses the bottom of the screen) */}
-      <button
-        onClick={toggleMotion}
-        aria-pressed={motionPref === 'full'}
-        className={`glass fixed bottom-3 right-3 z-40 rounded-full px-3.5 py-1.5 text-sm text-white/80 hover:text-white sm:bottom-auto sm:top-3 ${story ? 'hidden sm:block' : ''}`}
-        title="Turn animations on or off"
-      >
-        {motionPref === 'full' ? '✨ Motion on' : '⏸ Motion off'}
-      </button>
-
-      <main className="mx-auto max-w-5xl px-4 pb-24 sm:px-6">
+      <main className="mx-auto max-w-[1440px] px-4 pb-24 sm:px-6">
+        {/* Help + Motion on/off: floating top-right on wide screens; on phones they sit
+            at the top of the page instead, so they never cover the chat's Send button. */}
+        <div className="flex justify-end gap-2 pt-3 sm:fixed sm:right-3 sm:top-3 sm:z-40 sm:pt-0">
+          <button onClick={() => setWelcome(true)} aria-label="Show the introduction again"
+            className="glass grid h-8 w-8 place-items-center rounded-full text-sm text-white/80 hover:text-white">?</button>
+          <button onClick={toggleMotion} aria-pressed={motionPref === 'full'}
+            className="glass rounded-full px-3.5 py-1.5 text-sm text-white/80 hover:text-white"
+            title="Turn animations on or off">
+            {motionPref === 'full' ? '✨ Motion on' : '⏸ Motion off'}
+          </button>
+        </div>
         <Hero demoActive={space === 'demo'} onStartDemo={startDemo} onStartStory={startStory} />
 
-        <Stats stats={stats} />
-
-        <div className="mt-8 space-y-5">
-          <AnimatePresence>
-            {demo && space === 'demo' && (
-              <DemoBar demo={demo} busy={busy} onNext={nextDemoFact} onExit={exitDemo} />
-            )}
-          </AnimatePresence>
-          <FactInput onRemember={remember} busy={busy || !!story} locked={!!story} inputRef={inputRef} />
-          <EventBanner event={event} error={error} />
-        </div>
-
-        <SectionTitle
-          sub={space === 'demo' ? 'demo memory' : 'newest first'}
-          action={<MemoryToolbar space={space} empty={topics.length === 0}
-            onDownload={downloadMyMemory} onClear={clearMemory} />}
-        >
-          Your memory
-        </SectionTitle>
-        {topics.length === 0 ? (
-          <div className="glass rounded-[1.75rem] p-8 text-center text-white/45">
-            Nothing remembered yet. Type a fact above or click one of the examples.
-          </div>
-        ) : (
-          <LayoutGroup>
-            <motion.div layout className="grid items-start gap-4 md:grid-cols-2">
-              <AnimatePresence>
-                {topics.map((topic) => (
-                  <TopicCard key={topicKey(topic)} topic={topic} event={event} />
-                ))}
-              </AnimatePresence>
-            </motion.div>
-          </LayoutGroup>
+        {error && (
+          <p role="alert" className="glass mb-4 rounded-2xl px-4 py-3 text-neon-red">😵 {error}</p>
         )}
 
-        <SectionTitle sub="answers come only from what it remembers">Ask your memory</SectionTitle>
-        <AskChat space={space} />
+        {/* Phones: switch between the two halves */}
+        <div role="tablist" aria-label="Choose a view" className="glass sticky top-2 z-30 mb-3 flex gap-1 rounded-2xl p-1 lg:hidden">
+          {tabButton('chat', '💬 Chat')}
+          {tabButton('memory', `🧠 Memory${stats.remembered ? ` (${stats.remembered})` : ''}`)}
+        </div>
 
-        <SectionTitle sub="how every fact connects">Memory graph</SectionTitle>
-        <MemoryGraph graph={graph} />
+        <div id="workspace" className="grid scroll-mt-4 items-start gap-6 lg:grid-cols-[minmax(340px,5fr)_7fr]">
+          <ChatPanel
+            className={`h-[calc(100vh-5rem)] lg:sticky lg:top-4 lg:flex lg:h-[calc(100vh-2rem)] ${tab === 'chat' ? '' : 'hidden'}`}
+            messages={messages[space]}
+            onSend={sendMessage}
+            busy={busy}
+            locked={!!story}
+            inputRef={inputRef}
+            instant={reduced}
+            onTyped={markTyped}
+            onShowMemory={() => setTab('memory')}
+            top={demo && space === 'demo' && (
+              <div className="border-b border-white/10 p-3">
+                <DemoBar demo={demo} busy={busy} onNext={nextDemoFact} onExit={exitDemo} />
+              </div>
+            )}
+          />
+          <BrainPanel
+            className={tab === 'memory' ? '' : 'hidden lg:block'}
+            stats={stats}
+            topics={topics}
+            pastTopics={pastTopics}
+            event={event}
+            graph={graph}
+            timeline={timeline}
+            asOf={asOf}
+            onTimeTravel={setAsOf}
+            toolbar={<MemoryToolbar space={space} empty={topics.length === 0}
+              onDownload={downloadMyMemory} onClear={clearMemory} />}
+          />
+        </div>
 
         <div id="how-it-works" className="scroll-mt-6">
-          <SectionTitle sub="four steps, every time a fact arrives">How it works</SectionTitle>
+          <div className="mb-4 mt-14 flex flex-wrap items-baseline gap-x-3">
+            <h2 className="text-3xl font-bold">How it works</h2>
+            <span className="text-white/45">four steps, every time a fact arrives</span>
+          </div>
           <HowItWorks />
         </div>
 
         <footer className={`mt-16 flex flex-wrap items-center justify-between gap-3 text-sm text-white/40 ${story ? 'pb-56' : ''}`}>
           <span>MemoryMesh · SNH'26 · works offline, AI optional</span>
           <span>🔒 Your memory is private to this browser: anonymous ID, no sign-up.</span>
-          <a className="hover:text-white/70" href="/api/docs" target="_blank" rel="noreferrer">API docs</a>
+          <a className="hover:text-white/70" href="/api/docs" target="_blank" rel="noreferrer">For developers</a>
         </footer>
       </main>
 
@@ -478,6 +582,9 @@ export default function App() {
           <StorySummary summary={summary} confetti={motionPref === 'full'}
             onReplay={startStory} onExplore={exploreStory} onExit={exitStory} />
         )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {welcome && <Welcome onClose={closeWelcome} onStory={startStory} />}
       </AnimatePresence>
     </MotionConfig>
   )

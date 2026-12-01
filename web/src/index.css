@@ -122,3 +122,41 @@ html[data-motion="reduced"] .caret { animation: none; }
 }
 @keyframes mm-flow-dash { to { stroke-dashoffset: -26; } }
 html[data-motion="reduced"] .flow-dash { animation: none; }
+
+/* ---- Time-travel slider ---------------------------------------------------- */
+.time-slider {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.time-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(168,85,247,.35), rgba(34,211,238,.35));
+}
+.time-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(168,85,247,.35), rgba(34,211,238,.35));
+}
+.time-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px; height: 22px; margin-top: -8px;
+  border-radius: 50%;
+  background: #22d3ee;
+  box-shadow: 0 0 0 4px rgba(34,211,238,.25), 0 0 18px rgba(34,211,238,.8);
+}
+.time-slider::-moz-range-thumb {
+  width: 22px; height: 22px; border: 0;
+  border-radius: 50%;
+  background: #22d3ee;
+  box-shadow: 0 0 0 4px rgba(34,211,238,.25), 0 0 18px rgba(34,211,238,.8);
+}
+.time-slider:disabled { cursor: not-allowed; opacity: .4; }
+
+/* ---- Keyboard focus: always clearly visible -------------------------------- */
+:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+}
