@@ -9,7 +9,7 @@ the engine's job.
 import os
 from dataclasses import replace
 
-from memorymesh import ask, db, phrasing
+from memorymesh import ask, db, dependencies, phrasing
 from memorymesh.engine import add_fact
 from memorymesh.models import ACTIVE, REJECT, REJECTED, SUPERSEDED, Fact, Memory
 from memorymesh.parser import Parsed, ParseError, parse_sentence, parse_with_llm
@@ -68,7 +68,9 @@ def build_fact(
     else:
         try:
             parsed = parse_sentence(sentence, name)
-        except ParseError:
+        except ParseError as error:
+            if error.friendly:
+                raise  # e.g. "I can only remember what's true…": already plain English
             parsed = None
             if use_llm:
                 try:
@@ -93,6 +95,7 @@ def build_fact(
         source=source,
         confidence=default_confidence if confidence is None else confidence,
         valid_from=valid_from or parsed.valid_from,
+        depends_on=parsed.depends_on,  # "Library X needs Python 3.11 on Server A"
     )
 
 
@@ -117,6 +120,11 @@ def remember(conn, fact: Fact, use_llm: bool = False) -> dict:
         "card": vars(card),
         "memory": memory_dict(memory),
         "topic": topic_view(conn, memory.subject, memory.attribute),
+        # Dependency warnings: other facts that may now be wrong because of this one.
+        "warnings": [
+            {"memory_id": notice.memory_id, "message": notice.message}
+            for notice in result.warnings
+        ],
     }
 
 
@@ -147,6 +155,13 @@ def topic_view(conn, subject: str, attribute: str, memories=None, conflicts=None
         if new and old and c.decision == REJECT and phrasing.is_duplicate(new, old):
             confirmations[old.id] = confirmations.get(old.id, 0) + 1
 
+    # Dependencies: what each memory relies on, and open "needs review" flags.
+    reviews = dependencies.open_reviews_by_memory(conn)
+    relies_on = {}
+    for dependency in db.list_dependencies(conn):
+        relies_on[dependency.memory_id] = dependencies.topic_phrase(
+            dependency.on_subject, dependency.on_attribute)
+
     line_dicts = []
     for memory, line in zip(history, lines):  # timeline() gives one line per memory
         conflict = conflicts_by_new_id.get(memory.id)
@@ -160,6 +175,9 @@ def topic_view(conn, subject: str, attribute: str, memories=None, conflicts=None
             "duplicate": bool(related and memory.status == REJECTED
                               and phrasing.is_duplicate(memory, related)),
             "confirmations": confirmations.get(memory.id, 0),
+            "depends_on": relies_on.get(memory.id),     # e.g. "what Server A runs"
+            "needs_review": memory.id in reviews,
+            "review": reviews.get(memory.id),           # the warning, in plain English
         })
 
     return {
@@ -259,7 +277,43 @@ def graph(conn) -> dict:
             "target": c.existing_memory_id,
             "action": c.decision,
             "label": phrasing.ACTION_VERBS.get(c.decision, ""),
+            "kind": "decision",
+            "broken": False,
         }
         for c in reversed(conflicts)
     ]
+    # Dependency links (drawn dashed): from a fact to the CURRENT memory of the
+    # topic it relies on. "broken" = that fact needs a review.
+    reviews = dependencies.open_reviews_by_memory(conn)
+    by_id = {m.id: m for m in memories}
+    for dependency in db.list_dependencies(conn):
+        dependent = by_id.get(dependency.memory_id)
+        current = db.find_active(conn, dependency.on_subject, dependency.on_attribute)
+        if dependent is None or dependent.status != ACTIVE or not current:
+            continue
+        target = max(current, key=lambda m: (m.valid_from, m.id))
+        links.append({
+            "source": dependent.id,
+            "target": target.id,
+            "action": "DEPENDS",
+            "label": "needs review" if dependent.id in reviews else "relies on",
+            "kind": "dependency",
+            "broken": dependent.id in reviews,
+        })
     return {"nodes": nodes, "links": links}
+
+
+def open_reviews(conn) -> list[dict]:
+    """Facts that need a review because something they rely on changed."""
+    by_id = {m.id: m for m in db.list_memories(conn)}
+    return [
+        {
+            "id": review.id,
+            "memory_id": review.memory_id,
+            "fact": phrasing.sentence(by_id[review.memory_id]),
+            "reason": review.reason,
+            "created_at": review.created_at,
+        }
+        for review in db.list_reviews(conn, open_only=True)
+        if review.memory_id in by_id
+    ]

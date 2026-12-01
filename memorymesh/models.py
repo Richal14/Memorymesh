@@ -4,7 +4,7 @@ A "dataclass" is a simple class that just holds named fields. Python writes the
 boring parts (__init__, __repr__, ==) for us.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # ---------------------------------------------------------------------------
 # The possible decisions. Plain strings are easy to store in SQLite and to show
@@ -39,6 +39,12 @@ class Fact:
     source: str = "user"        # Where it came from: user, document, chat_inference...
     confidence: float = 1.0     # How sure we are, from 0.0 to 1.0.
     valid_from: str | None = None  # ISO date it became true; None means "now".
+    # What this fact relies on, as (subject, attribute, expected value).
+    # Example: "Library X needs Python 3.11 on Server A" ->
+    #          ("Server A", "runs", "Python 3.11").
+    # subject/attribute may be None: then the engine looks for a memory whose
+    # value matches. expected value may be None: then ANY change matters.
+    depends_on: tuple[str | None, str | None, str | None] | None = None
 
     def __post_init__(self):
         """Clean up the fields and reject obviously bad input early."""
@@ -97,8 +103,43 @@ class Conflict:
 
 
 @dataclass
+class Dependency:
+    """A saved link: memory `memory_id` relies on the topic (on_subject, on_attribute)."""
+
+    id: int
+    memory_id: int
+    on_subject: str
+    on_attribute: str
+    expected_value: str | None  # None = any change to the topic matters
+    created_at: str
+
+
+@dataclass
+class Review:
+    """A "needs review" flag on a memory, raised when something it relies on changed."""
+
+    id: int
+    memory_id: int
+    caused_by_id: int | None  # the memory whose change triggered this review
+    reason: str
+    created_at: str
+    resolved_at: str | None  # None = still open
+    resolution: str | None
+
+
+@dataclass
+class ReviewNotice:
+    """A warning produced while adding a fact: which memory needs a look, and why."""
+
+    memory_id: int
+    message: str
+
+
+@dataclass
 class AddResult:
     """What add_fact() returns: the decision made and the id of the saved memory."""
 
     decision: Decision
     memory_id: int
+    # Dependency warnings raised by this fact, e.g. "⚠️ Library X may break…".
+    warnings: list[ReviewNotice] = field(default_factory=list)

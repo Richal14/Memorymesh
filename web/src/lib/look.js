@@ -8,6 +8,7 @@ export const NEON = {
   grey: '#a1a1b5', // already known
   purple: '#a855f7',
   pink: '#ec4899',
+  amber: '#fbbf24', // needs review (something it relies on changed)
 }
 
 // The backend's card colours -> our neon colours ("blue" means "kept both").

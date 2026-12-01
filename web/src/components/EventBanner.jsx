@@ -1,7 +1,7 @@
 // The big "what just happened" card under the input, in plain English.
 // The words come straight from the backend (e.g. "Updated: Richal now lives in Pune.").
 import { AnimatePresence, motion } from 'framer-motion'
-import { glow, neonFor } from '../lib/look'
+import { NEON, glow, neonFor } from '../lib/look'
 
 export default function EventBanner({ event, error }) {
   return (
@@ -38,6 +38,24 @@ export default function EventBanner({ event, error }) {
                 {event.llmFallback ? ' (AI was unavailable)' : ''}
               </span>
             </div>
+            {/* Dependency warnings: other facts that may now be wrong. */}
+            {event.warnings?.length > 0 && (
+              <motion.ul
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                transition={{ delay: 0.4 }}
+                className="mt-3 space-y-1.5"
+                role="alert"
+              >
+                {event.warnings.map((warning) => (
+                  <li key={warning.memory_id}
+                    className="rounded-xl px-3 py-2 font-semibold"
+                    style={{ background: NEON.amber + '1f', color: NEON.amber, border: `1px solid ${NEON.amber}55` }}>
+                    {warning.message}
+                  </li>
+                ))}
+              </motion.ul>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

@@ -139,6 +139,7 @@ export default function App() {
       relatedId: result.decision.related_memory_id,
       value: result.memory.value,
       topicKey: topicKey(result.topic),
+      warnings: result.warnings || [], // dependency warnings ("⚠️ Library X may break…")
     }
     const fresh = loadEverything(playSpace) // start loading now, use it below
 

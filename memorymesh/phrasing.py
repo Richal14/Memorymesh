@@ -28,6 +28,28 @@ TOPICS = {
     "hometown": ("Where {s} is from", "{s} is from {v}"),
     "runs": ("What {s} runs", "{s} runs {v}"),
     "owns": ("What {s} owns", "{s} owns {v}"),
+    "allergic_to": ("What {s} is allergic to", "{s} is allergic to {v}"),
+    # Dependency facts ("Library X needs Python 3.11 on Server A").
+    "requires": ("What {s} needs", "{s} needs {v}"),
+    "depends_on": ("What {s} depends on", "{s} depends on {v}"),
+}
+
+# Past tense, for questions about an earlier date ("Where did Richal live in 2025?").
+PAST = {
+    "lives_in": "{s} lived in {v}",
+    "works_at": "{s} worked at {v}",
+    "drinks": "{s} drank {v}",
+    "diet": "{s} was {v}",
+    "likes": "{s} liked {v}",
+    "dislikes": "{s} disliked {v}",
+    "speaks": "{s} spoke {v}",
+    "age": "{s} was {v} years old",
+    "hometown": "{s} was from {v}",
+    "runs": "{s} ran {v}",
+    "owns": "{s} owned {v}",
+    "allergic_to": "{s} was allergic to {v}",
+    "requires": "{s} needed {v}",
+    "depends_on": "{s} depended on {v}",
 }
 
 # Who said it, in words. Anything not listed is shown with underscores removed.
@@ -89,13 +111,21 @@ def topic_title(subject: str, attribute: str) -> str:
     return title[:1].upper() + title[1:]
 
 
-def sentence(item, now: bool = False) -> str:
+def sentence(item, now: bool = False, past: bool = False) -> str:
     """Describe a fact or memory as a sentence: "Richal lives in Pune".
 
     now=True adds "now": "Richal now lives in Pune".
+    past=True uses past tense: "Richal lived in Pune".
     """
     attribute = item.attribute
-    if attribute == "diet" and normalize(item.value).split()[:1] in (["eats"], ["eat"]):
+    eats = attribute == "diet" and normalize(item.value).split()[:1] in (["eats"], ["eat"])
+    if past:
+        if eats:
+            template = "{s} {v}"                   # "Richal eats meat" reads fine either way
+        else:
+            template = PAST.get(attribute, "{sp} {attr} was {v}")
+        now = False
+    elif eats:
         template = "{s} {v}"                       # "Richal eats meat"
     elif attribute in TOPICS:
         template = TOPICS[attribute][1]

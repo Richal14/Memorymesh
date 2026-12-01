@@ -9,6 +9,7 @@ const WIDTH = 820
 const LANE_HEIGHT = 120
 const TOP = 30
 const STATUS_COLOUR = { active: NEON.green, superseded: NEON.grey, rejected: NEON.red }
+const RELIES_ON = '#94a3b8' // dashed link: a fact that relies on another (fine)
 const SIMPLE = (text) => text.toLowerCase().replace(/[^\w\s]/g, '').trim()
 
 // A rejected fact that just repeats what's known is "already known" (grey), not "ignored" (red).
@@ -58,7 +59,9 @@ export default function MemoryGraph({ graph }) {
   const { lanes, positions, height } = layout(nodes)
   const nodesById = Object.fromEntries(nodes.map((n) => [n.id, n]))
   const repeats = new Set(links.filter((l) => isRepeat(l, nodesById)).map((l) => l.source))
-  const colours = [NEON.green, NEON.cyan, NEON.red, NEON.grey]
+  // Facts whose dependency changed are amber ("needs review"), not green.
+  const needsReview = new Set(links.filter((l) => l.kind === 'dependency' && l.broken).map((l) => l.source))
+  const colours = [NEON.green, NEON.cyan, NEON.red, NEON.grey, NEON.amber, RELIES_ON]
 
   return (
     <section className="glass rounded-[1.75rem] p-3 sm:p-5">
@@ -92,6 +95,28 @@ export default function MemoryGraph({ graph }) {
           {links.map((link) => {
             const a = positions[link.source], b = positions[link.target]
             if (!a || !b) return null
+            if (link.kind === 'dependency') {
+              // Dashed, curving out to the side: "this fact relies on that one".
+              const colour = link.broken ? NEON.amber : RELIES_ON
+              const up = b.y < a.y
+              const startY = a.y + (up ? -16 : 16)
+              const endY = b.y + (up ? 16 : -16)
+              const cx = Math.max(a.x, b.x) + 110
+              const cy = (startY + endY) / 2
+              const d = `M ${a.x} ${startY} Q ${cx} ${cy} ${b.x} ${endY}`
+              return (
+                <g key={`dep-${link.source}-${link.target}`}>
+                  <motion.path d={d} fill="none" stroke={colour} strokeWidth="2.5" className="flow-dash"
+                    markerEnd={`url(#arrow-${colour.slice(1)})`}
+                    initial={{ opacity: 0 }} animate={{ opacity: 0.95 }} transition={{ duration: 0.6, delay: 0.4 }} />
+                  <motion.text x={(a.x + 2 * cx + b.x) / 4 + 8} y={(startY + 2 * cy + endY) / 4}
+                    fill={colour} fontSize="12" fontWeight="700"
+                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.8 }}>
+                    {link.broken ? '⚠️ needs review' : 'relies on'}
+                  </motion.text>
+                </g>
+              )
+            }
             const { colour, words } = linkStyle(link, nodesById)
             const half = (pillWidth(nodesById[link.target].label) / 2) * Math.sign(a.x - b.x)
             // Longer arrows arc higher, so arrows into the same fact don't overlap.
@@ -119,7 +144,8 @@ export default function MemoryGraph({ graph }) {
           {/* Nodes */}
           {nodes.map((node) => {
             const p = positions[node.id]
-            const colour = repeats.has(node.id) ? NEON.grey : STATUS_COLOUR[node.status]
+            const colour = needsReview.has(node.id) ? NEON.amber
+              : repeats.has(node.id) ? NEON.grey : STATUS_COLOUR[node.status]
             const w = pillWidth(node.label)
             return (
               <motion.g key={node.id} initial={false} animate={{ x: p.x, y: p.y }}
@@ -144,6 +170,7 @@ export default function MemoryGraph({ graph }) {
         <span><b style={{ color: NEON.grey }}>●</b> history or already known</span>
         <span><b style={{ color: NEON.red }}>●</b> ignored</span>
         <span>Arrows go from a new fact to the one it was compared with.</span>
+        <span><b style={{ color: RELIES_ON }}>- - -</b> relies on <b style={{ color: NEON.amber }}>(amber = needs review)</b></span>
       </div>
     </section>
   )

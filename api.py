@@ -12,6 +12,8 @@ Endpoints
     GET  /graph       nodes (memories) + links (decisions) for a chart
     GET  /demo        where the demo is + the next fact's story caption
     POST /demo/next   add the next demo fact (one at a time)
+    GET  /reviews     facts that need a review (a dependency changed)
+    POST /reviews/{id}/resolve   mark one as checked
     POST /reset       erase all memories in one space
 
 "Spaces": every endpoint works on the "main" memory by default. Add
@@ -32,6 +34,7 @@ from pydantic import BaseModel, Field
 
 from memorymesh import config, db, phrasing, service
 from memorymesh.demo import DEMO_CAPTIONS, DEMO_FACTS
+from memorymesh.engine import now_iso as engine_now
 from memorymesh.parser import ParseError
 
 Space = Literal["main", "demo"]
@@ -102,6 +105,9 @@ class LineOut(BaseModel):
     related_id: int | None = Field(None, description="The memory this one was compared with.")
     duplicate: bool = Field(False, description="Rejected only because it was already known.")
     confirmations: int = Field(0, description="How many duplicates confirmed this memory.")
+    depends_on: str | None = Field(None, description="What this fact relies on, e.g. 'what Server A runs'.")
+    needs_review: bool = Field(False, description="Something it relies on changed.")
+    review: str | None = Field(None, description="The plain-English warning, when it needs review.")
 
 
 class TopicOut(BaseModel):
@@ -113,11 +119,26 @@ class TopicOut(BaseModel):
     lines: list[LineOut]
 
 
+class WarningOut(BaseModel):
+    memory_id: int = Field(description="The fact that may now be wrong.")
+    message: str = Field(examples=["⚠️ Library X may break on Server A after the upgrade to Python 3.12 (it needs Python 3.11)."])
+
+
 class FactResult(BaseModel):
     decision: DecisionOut
     card: CardOut
     memory: MemoryOut
     topic: TopicOut
+    warnings: list[WarningOut] = Field(default_factory=list,
+                                       description="Dependency warnings raised by this fact.")
+
+
+class ReviewOut(BaseModel):
+    id: int
+    memory_id: int
+    fact: str = Field(description="The fact that needs a review, as a sentence.")
+    reason: str
+    created_at: str
 
 
 class AskIn(BaseModel):
@@ -161,6 +182,8 @@ class LinkOut(BaseModel):
     target: int
     action: str
     label: str
+    kind: str = Field("decision", description="'decision' (solid) or 'dependency' (dashed).")
+    broken: bool = Field(False, description="Dependency only: the fact relying on it needs review.")
 
 
 class GraphOut(BaseModel):
@@ -309,6 +332,23 @@ def create_app(db_path: str | None = None) -> FastAPI:
             result=result,
             **preview(step),
         )
+
+    @app.get("/reviews", response_model=list[ReviewOut])
+    def reviews(space: Space = SPACE_QUERY):
+        """Facts that need a review because something they rely on changed."""
+        with lock:
+            return service.open_reviews(conn(space))
+
+    @app.post("/reviews/{review_id}/resolve")
+    def resolve_review(review_id: int, space: Space = SPACE_QUERY):
+        """Mark a review as done ("I checked it, it's fine"). Kept in history, not deleted."""
+        with lock:
+            space_conn = conn(space)
+            with space_conn:
+                done = db.resolve_review(space_conn, review_id, engine_now(), "checked by the user")
+        if not done:
+            raise HTTPException(status_code=404, detail="That review doesn't exist or is already done.")
+        return {"resolved": True}
 
     @app.post("/reset", response_model=ResetOut)
     def reset(space: Space = SPACE_QUERY):

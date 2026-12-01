@@ -8,7 +8,7 @@ which prevents SQL injection and quoting bugs.
 import sqlite3
 from pathlib import Path
 
-from memorymesh.models import ACTIVE, Conflict, Fact, Memory
+from memorymesh.models import ACTIVE, Conflict, Dependency, Fact, Memory, Review
 
 # CREATE TABLE IF NOT EXISTS is safe to run on every start: it does nothing
 # when the table is already there.
@@ -41,6 +41,34 @@ CREATE TABLE IF NOT EXISTS conflicts (
 -- An index makes "find memories about this subject + attribute" fast.
 CREATE INDEX IF NOT EXISTS idx_memories_lookup
     ON memories (subject, attribute, status);
+
+-- Dependency relationships: memory `memory_id` relies on a TOPIC (subject +
+-- attribute), not on one memory, because the topic's current memory changes.
+-- Example: "Library X needs Python 3.11 on Server A" relies on
+-- ("Server A", "runs") and expects "Python 3.11".
+CREATE TABLE IF NOT EXISTS dependencies (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    memory_id       INTEGER NOT NULL REFERENCES memories(id),
+    on_subject      TEXT NOT NULL COLLATE NOCASE,
+    on_attribute    TEXT NOT NULL,
+    expected_value  TEXT,          -- NULL = any change to the topic matters
+    created_at      TEXT NOT NULL
+);
+
+-- "Needs review" flags. Like memories, they are never deleted: a fixed one
+-- gets resolved_at + a resolution, so the history stays readable.
+CREATE TABLE IF NOT EXISTS reviews (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    memory_id     INTEGER NOT NULL REFERENCES memories(id),
+    caused_by_id  INTEGER REFERENCES memories(id),
+    reason        TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    resolved_at   TEXT,            -- NULL = still open
+    resolution    TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_dependencies_topic
+    ON dependencies (on_subject, on_attribute);
 """
 
 
@@ -180,10 +208,16 @@ def clear_all(conn: sqlite3.Connection) -> None:
     it closes memories instead (see close_memory).
     """
     with conn:
-        conn.execute("DELETE FROM conflicts")  # first: it points at memories
+        # Tables that point at memories go first.
+        conn.execute("DELETE FROM reviews")
+        conn.execute("DELETE FROM dependencies")
+        conn.execute("DELETE FROM conflicts")
         conn.execute("DELETE FROM memories")
         # Restart id numbering at 1 so a fresh demo reads nicely.
-        conn.execute("DELETE FROM sqlite_sequence WHERE name IN ('memories', 'conflicts')")
+        conn.execute(
+            "DELETE FROM sqlite_sequence WHERE name IN "
+            "('memories', 'conflicts', 'dependencies', 'reviews')"
+        )
 
 
 def history(conn: sqlite3.Connection, subject: str, attribute: str) -> list[Memory]:
@@ -200,3 +234,90 @@ def history(conn: sqlite3.Connection, subject: str, attribute: str) -> list[Memo
         (subject, attribute),
     ).fetchall()
     return [_row_to_memory(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Dependencies and reviews
+# ---------------------------------------------------------------------------
+def insert_dependency(
+    conn: sqlite3.Connection,
+    memory_id: int,
+    on_subject: str,
+    on_attribute: str,
+    expected_value: str | None,
+    created_at: str,
+) -> int:
+    """Record that memory `memory_id` relies on the topic (on_subject, on_attribute)."""
+    cursor = conn.execute(
+        """
+        INSERT INTO dependencies
+            (memory_id, on_subject, on_attribute, expected_value, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (memory_id, on_subject, on_attribute, expected_value, created_at),
+    )
+    return cursor.lastrowid
+
+
+def dependencies_on(conn: sqlite3.Connection, subject: str, attribute: str) -> list[Dependency]:
+    """Every dependency that relies on this topic (oldest first)."""
+    rows = conn.execute(
+        "SELECT * FROM dependencies WHERE on_subject = ? AND on_attribute = ? ORDER BY id",
+        (subject, attribute),
+    ).fetchall()
+    return [Dependency(**dict(r)) for r in rows]
+
+
+def list_dependencies(conn: sqlite3.Connection) -> list[Dependency]:
+    """Every dependency ever recorded (oldest first)."""
+    rows = conn.execute("SELECT * FROM dependencies ORDER BY id").fetchall()
+    return [Dependency(**dict(r)) for r in rows]
+
+
+def insert_review(
+    conn: sqlite3.Connection,
+    memory_id: int,
+    caused_by_id: int | None,
+    reason: str,
+    created_at: str,
+) -> int:
+    """Flag a memory as "needs review", with a plain-English reason."""
+    cursor = conn.execute(
+        "INSERT INTO reviews (memory_id, caused_by_id, reason, created_at) VALUES (?, ?, ?, ?)",
+        (memory_id, caused_by_id, reason, created_at),
+    )
+    return cursor.lastrowid
+
+
+def list_reviews(conn: sqlite3.Connection, open_only: bool = False) -> list[Review]:
+    """Every review (newest first), or only the ones still open."""
+    query = "SELECT * FROM reviews"
+    if open_only:
+        query += " WHERE resolved_at IS NULL"
+    rows = conn.execute(query + " ORDER BY id DESC").fetchall()
+    return [Review(**dict(r)) for r in rows]
+
+
+def resolve_reviews(
+    conn: sqlite3.Connection, memory_id: int, resolved_at: str, resolution: str
+) -> int:
+    """Close every open review on one memory. Returns how many were closed."""
+    cursor = conn.execute(
+        """
+        UPDATE reviews SET resolved_at = ?, resolution = ?
+        WHERE memory_id = ? AND resolved_at IS NULL
+        """,
+        (resolved_at, resolution, memory_id),
+    )
+    return cursor.rowcount
+
+
+def resolve_review(
+    conn: sqlite3.Connection, review_id: int, resolved_at: str, resolution: str
+) -> bool:
+    """Close one open review by id. Returns False if it was missing or already closed."""
+    cursor = conn.execute(
+        "UPDATE reviews SET resolved_at = ?, resolution = ? WHERE id = ? AND resolved_at IS NULL",
+        (resolved_at, resolution, review_id),
+    )
+    return cursor.rowcount == 1

@@ -9,15 +9,20 @@ a try, using only the stored memories. It only reads memory, never changes it.
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import date
 
-from memorymesh import config, db, llm
+from memorymesh import config, db, dependencies, llm, temporal
 from memorymesh.models import ACTIVE, SUPERSEDED, Memory
-from memorymesh.phrasing import friendly_date, sentence, who
-from memorymesh.rules import normalize
+from memorymesh.parser import extract_context
+from memorymesh.phrasing import context_phrase, friendly_date, sentence, who
+from memorymesh.rules import day, normalize
 
 # Question keywords -> attribute. Checked in order, first match wins, so
 # "dislike" comes before "like" and "where ... from" before "where".
 KEYWORDS = [
+    ("depends_on", ["depend"]),
+    ("requires", ["need", "require"]),
+    ("allergic_to", ["allerg"]),
     ("dislikes", ["dislike", "hate"]),
     ("hometown", ["from", "hometown", "grew", "born"]),
     ("works_at", ["work", "job", "employ", "company", "office"]),
@@ -84,20 +89,64 @@ def find_attribute(words: list[str], attributes: list[str]) -> str | None:
     return None
 
 
-def answer_topic(conn, subject: str, attribute: str) -> Answer | None:
-    """Answer from the active memories of one topic, mentioning the last change."""
+def in_context(memories: list[Memory], context: str | None) -> list[Memory]:
+    """Keep the memories for one context ("work"); fall back to "general" ones.
+
+    A general fact ("Richal drinks water") applies everywhere, so it answers
+    "at work" questions when nothing work-specific is known.
+    """
+    if not context:
+        return memories
+    exact = [m for m in memories if m.context == context]
+    return exact or [m for m in memories if m.context == "general"]
+
+
+def answer_topic(conn, subject: str, attribute: str, context: str | None = None,
+                 period: temporal.Period | None = None, today: date | None = None) -> Answer | None:
+    """Answer from one topic: now, or during a period; optionally for one context."""
     history = db.history(conn, subject, attribute)
-    active = [m for m in history if m.status == ACTIVE]
+    if period:
+        return answer_during(history, subject, context, period, today or date.today())
+
+    active = in_context([m for m in history if m.status == ACTIVE], context)
     if not active:
+        if context:
+            return Answer(f"I don't know that about {subject} at {context} yet.")
         return None
     text = " ".join(sentence(m) + "." for m in active)
     based_on = list(active)
-    past = [m for m in history if m.status == SUPERSEDED and m.valid_to]
+    past = [m for m in history if m.status == SUPERSEDED and m.valid_to
+            and (context is None or m.context == context)]
     if past:
         last = past[-1]
         text += f" Before that: {last.value} (until {friendly_date(last.valid_to)})."
         based_on.append(last)
+    # Mention any open "needs review" warning on these facts.
+    reviews = dependencies.open_reviews_by_memory(conn)
+    warnings = [reviews[m.id] for m in active if m.id in reviews]
+    if warnings:
+        text += " " + " ".join(warnings)
     return Answer(text, based_on)
+
+
+def answer_during(history: list[Memory], subject: str, context: str | None,
+                  period: temporal.Period, today: date) -> Answer:
+    """What the memory believed during a period ("in 2025", "in March 2026")."""
+    during = in_context(temporal.believed_during(history, period.start, period.end), context)
+    if not during:
+        return Answer(f"I don't have anything about that for {period.label}.")
+    past = period.end < today.isoformat()
+    prefix = "On" if period.start == period.end else "In"
+    # Did one fact end inside the period? Then say how it changed.
+    changed = any(m.valid_to and period.start <= day(m.valid_to) <= period.end for m in during)
+    if changed:
+        steps = ", then ".join(
+            f"{m.value}{context_phrase(m.context)} (from {friendly_date(m.valid_from)})" for m in during
+        )
+        text = f"During {period.label} it changed: {steps}."
+    else:
+        text = f"{prefix} {period.label}: " + " ".join(sentence(m, past=past) + "." for m in during)
+    return Answer(text, during)
 
 
 def overview(memories: list[Memory], subject: str) -> Answer | None:
@@ -109,10 +158,19 @@ def overview(memories: list[Memory], subject: str) -> Answer | None:
     return Answer(" ".join(sentence(m) + "." for m in active), active)
 
 
-def answer(conn, question: str, name: str, use_llm: bool = False, client=None) -> Answer:
-    """Answer a question from memory, in plain English."""
+def answer(conn, question: str, name: str, use_llm: bool = False, client=None,
+           today: date | None = None) -> Answer:
+    """Answer a question from memory, in plain English.
+
+    Understands a time ("in 2025") and a context ("at work") in the question.
+    """
+    # Take the time and the context out first, so "at work" in "What does
+    # Richal drink at work?" isn't mistaken for a question about jobs.
+    text, period = temporal.question_period(question, today)
+    text, context = extract_context(text)
+    context = None if context == "general" else context
     # Drop "'s" so "Server A's version" mentions the subject "Server A".
-    q = normalize(re.sub(r"['’]s\b", "", question))
+    q = normalize(re.sub(r"['’]s\b", "", text))
     if not q:
         return Answer("Please type a question.")
     memories = db.list_memories(conn)
@@ -126,7 +184,10 @@ def answer(conn, question: str, name: str, use_llm: bool = False, client=None) -
         attributes = list({m.attribute for m in memories
                            if normalize(m.subject) == normalize(subject)})
         attribute = find_attribute(q.split(), attributes)
-        result = answer_topic(conn, subject, attribute) if attribute else overview(memories, subject)
+        if attribute:
+            result = answer_topic(conn, subject, attribute, context, period, today)
+        else:
+            result = overview(memories, subject)
 
     if result is None and use_llm:
         try:

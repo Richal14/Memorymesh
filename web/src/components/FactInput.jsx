@@ -19,6 +19,7 @@ const EXAMPLES = [
   { text: 'I drink tea at home', source: 'me' },
   { text: 'I drink coffee at work', source: 'me' },
   { text: 'Server A runs Python 3.11', source: 'website' },
+  { text: 'Library X needs Python 3.11 on Server A', source: 'me' }, // a dependency
   { text: 'Server A migrated to Python 3.12', source: 'me' },
 ]
 

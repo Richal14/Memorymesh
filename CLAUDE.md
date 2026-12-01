@@ -72,12 +72,18 @@ app.py                  Streamlit UI (kept as a backup front end; works on its o
                         1. Tell me something, result card, 2. Your memories (topic
                         cards), 3. Ask; graph / decision log / settings in expanders
 memorymesh/
-  parser.py             Sentence -> Parsed(subject, attribute, value, context, valid_from)
-                        via ordered regex PATTERNS; optional parse_with_llm() fallback
+  parser.py             Sentence -> Parsed(subject, attribute, value, context, valid_from,
+                        depends_on) via ordered regex PATTERNS; extract_facts() for whole
+                        chat messages; optional parse_with_llm() fallback
   phrasing.py           Plain-English wording: topic titles, sentences, result cards,
                         timelines, reject reasons, Graphviz DOT. Read-only
   ask.py                answer(conn, question, name): keyword/subject matching over
                         active memories; optional LLM fallback; based_on_line()
+  dependencies.py       Dependency relationships: link() when a fact that relies on a
+                        topic is saved; on_topic_changed() after REPLACE/MODIFY flags
+                        dependents "needs review" with a plain warning
+  temporal.py           question_period() ("in 2025", "last year"…) and
+                        believed_during()/believed_on(): what was true when
   service.py            What the API does, as plain functions returning dicts:
                         build_fact, remember, topic_view/topic_story, all_topics,
                         ask_question, stats, graph. Orchestrates; decides nothing
@@ -104,11 +110,48 @@ tests/
   test_app.py           Streamlit AppTest: sentence flow, cards, ask, step-by-step demo,
                         erase, AI switch + fallback
   test_api.py           FastAPI TestClient: every endpoint, bad input (422), spaces,
-                        demo stepping, reset, AI fallback
+                        demo stepping, reset, AI fallback, dependencies, reviews
+  test_dependencies.py  Links, warnings, resolving, one open review per fact
+  test_temporal.py      Question periods and "believed on" for any day
 pytest.ini              Lets tests import memorymesh from the project root
 .claude/launch.json     Starts the app for Claude's browser preview (port 8501)
 screenshots/            Screenshots of the app (for README / pitch)
 ```
+
+### Dependencies (`dependencies.py`, step 5 of `engine.add_fact`)
+
+- A dependency points at a TOPIC (subject + attribute), not one memory, because the
+  topic's current memory changes. `expected_value` NULL = any change matters.
+- Sentences: "X needs V on S" → relies on (S, runs, V); "X needs V" / "X only works
+  in V" → finds the topic holding V; "X depends on where I live"; "X depends on S's A".
+- After REPLACE/MODIFY: dependents whose expectation broke get a review + warning
+  (one open review per fact; older ones resolved). Back to a compatible value →
+  reviews resolved. A replaced fact's own reviews are resolved. Never deleted.
+- `compatible()`: same value, or more detail (MODIFY). `change_word()` says
+  upgrade/downgrade for version numbers.
+- Surfaced as: `AddResult.warnings`, `/facts` `warnings`, topic line `needs_review`/
+  `review`/`depends_on`, graph links `kind="dependency"` (dashed; amber if `broken`),
+  `GET /reviews`, `POST /reviews/{id}/resolve`, and the warning inside `/ask` answers.
+
+### Parser safety (`parser.py`)
+
+- Refuse instead of guessing: `looks_valid()` rejects broken subjects ("hey, so I",
+  "I don't") and values holding a second clause ("Pune and I work at TCS").
+- `clean()` strips chat openers (hey, so, btw…) and filler (now, anymore…), and
+  turns "have been working" into "working".
+- Relative dates ("last week", "3 months ago") use `today` (tests pass a fixed day).
+- Negations ("I don't drink coffee") raise `NegationError` with a friendly message:
+  memory stores what IS true.
+- `extract_facts(message)` splits sentences, then "…and I…" (only before a new
+  subject), and falls back to the whole sentence if a split part fails.
+
+### Questions (`ask.py`)
+
+- The time ("in 2025") and context ("at work") are removed from the question BEFORE
+  keyword matching, so "at work" isn't read as a job question.
+- Context: exact context first, else "general" facts (they apply everywhere).
+- Time: `temporal.believed_during()`; past tense when the period is over; "During
+  2026 it changed: …" when a fact ended inside the period. Rejected facts never count.
 
 ### LLM engine (`llm.py`, wired in `engine.choose_decision`)
 
@@ -228,6 +271,13 @@ What each decision does to storage (`engine.py`):
   (`active` / `superseded` / `rejected`)
 - `conflicts`: `id`, `new_memory_id`, `existing_memory_id`, `decision`,
   `reason`, `engine`, `created_at`
+- `dependencies`: `id`, `memory_id` (the fact that relies), `on_subject`,
+  `on_attribute`, `expected_value` (NULL = any change), `created_at`
+- `reviews`: `id`, `memory_id`, `caused_by_id`, `reason`, `created_at`,
+  `resolved_at` (NULL = open), `resolution`
+
+New tables are created with `CREATE TABLE IF NOT EXISTS`, so old databases
+upgrade themselves on start.
 
 Store dates as ISO-8601 text (`2026-11-27T10:00:00`). Always use `?`
 placeholders in SQL, never string formatting.

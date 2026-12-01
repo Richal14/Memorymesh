@@ -79,3 +79,59 @@ def test_llm_failure_falls_back_quietly(conn):
     reply = ask.answer(conn, "Which board game?", name="Richal", use_llm=True, client=client)
     assert reply.engine == "rules"
     assert reply.text.startswith("Who do you mean?")
+
+
+# --- Context- and time-aware answers (Phase A) -------------------------------------------
+
+from datetime import date as _date
+
+TODAY = _date(2026, 12, 1)
+
+
+@pytest.mark.parametrize(
+    "question, expected",
+    [
+        # Context: "at work" picks the work fact, and "work" isn't read as a job question.
+        ("What does Richal drink at work?", "Richal drinks coffee at work."),
+        ("What does Richal drink at home?", "Richal drinks tea at home."),
+        ("Where does Richal work?", "Richal works at Infosys as a data analyst."),
+        # Time: answers from that period, in past tense.
+        ("Where did Richal live in 2025?", "In 2025: Richal lived in Delhi."),
+        ("Where did Richal live in March 2025?", "In Mar 2025: Richal lived in Delhi."),
+        ("Where did Richal live on 2026-06-01?", "On 1 Jun 2026: Richal lived in Pune."),
+        ("Where did Richal live in 2026?",
+         "During 2026 it changed: Delhi (from Jan 2024), then Pune (from Mar 2026)."),
+        ("Where did Richal live last year?", "In 2025: Richal lived in Delhi."),
+        ("Where did Richal live in 2019?", "I don't have anything about that for 2019."),
+        # Rejected facts are never "believed", even in their own period.
+        ("Where did Richal live in 2020?", "I don't have anything about that for 2020."),
+    ],
+)
+def test_context_and_time_answers(conn, question, expected):
+    assert ask.answer(conn, question, name="Richal", today=TODAY).text == expected
+
+
+def test_context_falls_back_to_general_facts(conn):
+    # Nothing work-specific about diet, so the general fact answers.
+    reply = ask.answer(conn, "What does Richal eat at work?", name="Richal", today=TODAY)
+    assert reply.text == "Richal is vegetarian."
+
+
+def test_unknown_context_says_so(conn):
+    reply = ask.answer(conn, "Where does Richal live at school?", name="Richal", today=TODAY)
+    assert reply.text.startswith("Richal lives in Pune")  # general facts apply everywhere
+    connection = db.connect(":memory:")
+    add_fact(connection, Fact("Richal", "drinks", "tea", context="home"))
+    reply = ask.answer(connection, "What does Richal drink at work?", name="Richal")
+    assert reply.text == "I don't know that about Richal at work yet."
+
+
+def test_answer_includes_needs_review_warning():
+    connection = db.connect(":memory:")
+    add_fact(connection, Fact("Server A", "runs", "Python 3.11", valid_from="2025-01-01"))
+    add_fact(connection, Fact("Library X", "requires", "Python 3.11", valid_from="2025-02-01",
+                              depends_on=("Server A", "runs", "Python 3.11")))
+    add_fact(connection, Fact("Server A", "runs", "Python 3.12", valid_from="2026-06-01"))
+    reply = ask.answer(connection, "What does Library X need?", name="Richal")
+    assert reply.text == ("Library X needs Python 3.11. ⚠️ Library X may break on Server A "
+                          "after the upgrade to Python 3.12 (it needs Python 3.11).")

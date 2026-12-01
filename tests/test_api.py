@@ -258,3 +258,78 @@ def test_demo_next_includes_story_captions(client):
     assert last["done"] is True
     assert (last["next_fact"], last["next_caption"]) == (None, None)
     assert client.get("/demo").json()["done"] is True
+
+
+# --- Dependencies through the API (Phase A) ------------------------------------------------
+
+def server_story(client):
+    """Server A runs 3.11, Library X needs it, then Server A is upgraded."""
+    tell(client, "Server A runs Python 3.11 since 2025")
+    library = tell(client, "Library X needs Python 3.11 on Server A")
+    upgrade = tell(client, "Server A migrated to Python 3.12")
+    return library, upgrade
+
+
+def test_upgrade_returns_dependency_warning(client):
+    library, upgrade = server_story(client)
+    assert library["warnings"] == []
+    assert upgrade["decision"]["action"] == "REPLACE"
+    assert upgrade["warnings"] == [{
+        "memory_id": library["memory"]["id"],
+        "message": "⚠️ Library X may break on Server A after the upgrade to Python 3.12 "
+                   "(it needs Python 3.11).",
+    }]
+
+
+def test_topic_lines_show_needs_review(client):
+    library, _ = server_story(client)
+    topic = next(t for t in client.get("/topics").json() if t["title"] == "What Library X needs")
+    [line] = topic["lines"]
+    assert line["id"] == library["memory"]["id"]
+    assert line["depends_on"] == "what Server A runs"
+    assert line["needs_review"] is True
+    assert line["review"].startswith("⚠️ Library X may break")
+
+
+def test_graph_has_dashed_dependency_link(client):
+    library, upgrade = server_story(client)
+    links = client.get("/graph").json()["links"]
+    [dependency] = [l for l in links if l["kind"] == "dependency"]
+    assert dependency == {
+        "source": library["memory"]["id"],
+        "target": upgrade["memory"]["id"],   # always points at the CURRENT value
+        "action": "DEPENDS",
+        "label": "needs review",
+        "kind": "dependency",
+        "broken": True,
+    }
+
+
+def test_reviews_list_and_resolve(client):
+    library, _ = server_story(client)
+    [review] = client.get("/reviews").json()
+    assert review["memory_id"] == library["memory"]["id"]
+    assert review["fact"] == "Library X needs Python 3.11"
+
+    assert client.post(f"/reviews/{review['id']}/resolve").json() == {"resolved": True}
+    assert client.get("/reviews").json() == []
+    assert client.post(f"/reviews/{review['id']}/resolve").status_code == 404
+    line = next(t for t in client.get("/topics").json()
+                if t["title"] == "What Library X needs")["lines"][0]
+    assert line["needs_review"] is False
+
+
+def test_negation_gets_a_friendly_explanation(client):
+    response = client.post("/facts", json={"sentence": "I don't drink coffee anymore"})
+    assert response.status_code == 422
+    assert "only remember what's true" in response.json()["detail"]
+
+
+def test_ask_uses_time_and_context(client):
+    tell(client, "I live in Delhi since 2024")
+    tell(client, "I moved to Pune in March 2026")
+    tell(client, "I drink tea at home")
+    tell(client, "I drink coffee at work")
+    ask_ = lambda q: client.post("/ask", json={"question": q}).json()["answer"]  # noqa: E731
+    assert ask_("Where did I live in 2025?") == "In 2025: Richal lived in Delhi."
+    assert ask_("What do I drink at work?") == "Richal drinks coffee at work."

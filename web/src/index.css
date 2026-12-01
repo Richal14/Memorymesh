@@ -114,3 +114,11 @@ html[data-motion="reduced"] .blob,
 html[data-motion="reduced"] .glow-border,
 html[data-motion="reduced"] .flow,
 html[data-motion="reduced"] .caret { animation: none; }
+
+/* Dashed dependency links in the graph ("relies on"), slowly flowing. */
+.flow-dash {
+  stroke-dasharray: 7 6;
+  animation: mm-flow-dash 1.6s linear infinite;
+}
+@keyframes mm-flow-dash { to { stroke-dashoffset: -26; } }
+html[data-motion="reduced"] .flow-dash { animation: none; }

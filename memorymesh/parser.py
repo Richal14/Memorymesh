@@ -11,7 +11,7 @@ parse_with_llm(). Neither function changes the memory itself.
 import json
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from memorymesh import config, llm
 
@@ -25,10 +25,31 @@ class Parsed:
     value: str
     context: str = "general"
     valid_from: str | None = None  # ISO date, or None if no date was mentioned
+    # What this fact relies on: (subject, attribute, expected value). See
+    # Fact.depends_on and dependencies.py. None = relies on nothing.
+    depends_on: tuple[str | None, str | None, str | None] | None = None
 
 
 class ParseError(ValueError):
-    """Raised when a sentence doesn't match any pattern we know."""
+    """Raised when a sentence doesn't match any pattern we know.
+
+    `friendly` = the message is already written for people and can be shown
+    as it is (otherwise the app shows its general "didn't understand" text).
+    """
+
+    friendly = False
+
+
+class NegationError(ParseError):
+    """Raised for "I don't drink coffee anymore": memory stores what IS true."""
+
+    friendly = True
+
+
+NEGATION_HELP = (
+    "I can only remember what's true, not what isn't. "
+    "Tell me what's true now, e.g. “I drink tea”."
+)
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +141,7 @@ PATTERNS = [
     (rf"{S} (?:speak|speaks|spoke) {V}", "speaks"),
     (rf"{S} (?:am|is|are) (?P<v>\d{{1,3}}) (?:years?|yrs) old", "age"),
     (rf"{S} (?:am|is|are|was) from {V}", "hometown"),
+    (rf"{S} (?:am|is|are) allergic to {V}", "allergic_to"),
     (rf"{S} (?:runs|run|is running|are running|uses|use) {V}", "runs"),
     (rf"{S} (?:migrated|upgraded|was upgraded|has been upgraded|was migrated) to {V}", "runs"),
     (rf"{S} (?:own|owns|have|has) (?:a |an )?{V}", "owns"),
@@ -127,14 +149,96 @@ PATTERNS = [
 COMPILED = [(re.compile(p, re.I), attribute) for p, attribute in PATTERNS]
 
 # Words that add nothing to the fact: "I ALSO enjoy chess", "I NOW live in Pune".
-FILLER = re.compile(r"\b(?:also|really|now|still|currently|actually|just|recently)\b", re.I)
+FILLER = re.compile(
+    r"\b(?:also|really|now|still|currently|actually|just|recently|anymore|any more|"
+    r"nowadays|these days|at the moment)\b",
+    re.I,
+)
+
+# Chat openers that come before the real sentence: "hey, so I moved to Pune".
+OPENERS = re.compile(
+    r"^(?:(?:hey|hi|hello|ok|okay|so|well|um+|uh+|oh|btw|by the way|fyi|guess what|"
+    r"anyway|just so you know|also|and|but)\b[\s,!.:;-]*)+",
+    re.I,
+)
+
+# Words that mean "this is NOT true". Memory stores what is true, so these
+# sentences are refused politely instead of being stored wrongly.
+NEGATION = re.compile(
+    r"\b(?:don't|doesn't|didn't|do not|does not|did not|no longer|not|never|isn't|"
+    r"aren't|wasn't|stopped)\b",
+    re.I,
+)
+
+# A subject made of these words is a broken guess, e.g. "hey, so I" or "I don't".
+BAD_SUBJECT_WORDS = {
+    "i", "me", "you", "we", "they", "he", "she", "it", "have", "has", "had", "been",
+    "do", "does", "did", "don't", "doesn't", "didn't", "so", "hey", "hi", "just",
+    "and", "but", "is", "am", "are", "was", "were", "will", "would", "not", "never",
+}
+
+# ---------------------------------------------------------------------------
+# Relative dates: "yesterday", "last week", "3 months ago"
+# ---------------------------------------------------------------------------
+NUMBER_WORDS = {
+    "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+}
+RELATIVE_DATE = re.compile(
+    r"\b(?:(yesterday|today|last week|last month|last year|this month|this year)"
+    r"|(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten)\s+(day|week|month|year)s?\s+ago)\b",
+    re.I,
+)
+
+
+def _months_back(day: date, months: int) -> date:
+    """The same day `months` months earlier (the 28th at most, so it always exists)."""
+    total = day.year * 12 + (day.month - 1) - months
+    return date(total // 12, total % 12 + 1, min(day.day, 28))
+
+
+def extract_relative_date(text: str, today: date) -> tuple[str, str | None]:
+    """Find "last week", "2 years ago"…; return (text without it, ISO date or None)."""
+    match = RELATIVE_DATE.search(text)
+    if not match:
+        return text, None
+    word = (match[1] or "").lower()
+    if word == "today":
+        found = today
+    elif word == "yesterday":
+        found = today - timedelta(days=1)
+    elif word == "last week":
+        found = today - timedelta(days=7)
+    elif word == "last month":
+        found = _months_back(today, 1).replace(day=1)
+    elif word == "last year":
+        found = date(today.year - 1, 1, 1)
+    elif word == "this month":
+        found = today.replace(day=1)
+    elif word == "this year":
+        found = date(today.year, 1, 1)
+    else:
+        amount = int(match[2]) if match[2].isdigit() else NUMBER_WORDS[match[2].lower()]
+        unit = match[3].lower()
+        if unit == "day":
+            found = today - timedelta(days=amount)
+        elif unit == "week":
+            found = today - timedelta(weeks=amount)
+        elif unit == "month":
+            found = _months_back(today, amount)
+        else:
+            found = _months_back(today, 12 * amount)
+    return text[: match.start()] + " " + text[match.end():], found.isoformat()
 
 
 def clean(text: str) -> str:
     """Tidy a sentence: straight quotes, expand "I'm", drop filler and end punctuation."""
     text = text.replace("’", "'").replace("‘", "'").strip()
+    text = OPENERS.sub("", text)                                    # "hey, so …"
     text = re.sub(r"\bI'm\b", "I am", text, flags=re.I)
     text = re.sub(r"\bI've\b", "I have", text, flags=re.I)
+    # "I have been working at Google" -> "I working at Google" (the patterns know "working").
+    text = re.sub(r"\b(?:have|has|had)\s+been\s+(\w+ing)\b", r"\1", text, flags=re.I)
     text = FILLER.sub(" ", text)
     text = re.sub(r"\s+too\s*([.!?]*)$", r"\1", text, flags=re.I)  # "chess too"
     text = " ".join(text.split())
@@ -153,11 +257,97 @@ def resolve_subject(subject: str, name: str) -> str:
     return subject
 
 
-def parse_sentence(sentence: str, name: str) -> Parsed:
-    """Understand a simple English sentence, or raise ParseError."""
-    text, valid_from = extract_date(clean(sentence))
+# ---------------------------------------------------------------------------
+# Dependency sentences: "Library X needs Python 3.11 on Server A".
+# Checked BEFORE the normal patterns ("only works in" must not become works_at).
+# ---------------------------------------------------------------------------
+T = r"(?P<t>.+?)"
+NEEDS_WORDS = "needs|need|requires|require|depends on|only works with|only runs on|works only with"
+NEEDS = rf"(?:{NEEDS_WORDS})"
+DEPENDENCY_PATTERNS = [
+    # "Library X needs Python 3.11 on Server A" -> relies on what Server A runs
+    ("on", re.compile(rf"{S} {NEEDS} {V} on {T}", re.I)),
+    # "My commute depends on where I live"
+    ("where", re.compile(rf"{S} depends on where {T} (?:live|lives)", re.I)),
+    # "The build depends on Server A's Python version"
+    ("attr", re.compile(rf"{S} depends on {T}'s (?P<a>[\w ]+)", re.I)),
+    # "Library X needs Python 3.11" / "My gym pass only works in Delhi"
+    ("value", re.compile(rf"{S} (?:{NEEDS_WORDS}|only works in|only works on|works only in) {V}", re.I)),
+]
+
+
+def _possessive(name: str) -> str:
+    """"Richal" -> "Richal's"."""
+    return name + ("'" if name.endswith("s") else "'s")
+
+
+def parse_dependency(text: str, name: str, context: str, valid_from: str | None) -> Parsed | None:
+    """Understand a "this needs that" sentence, or return None."""
+    for kind, pattern in DEPENDENCY_PATTERNS:
+        match = pattern.fullmatch(text)
+        if not match:
+            continue
+        groups = match.groupdict()
+        subject = resolve_subject(groups["s"], name)
+        target = resolve_subject(groups["t"], name) if groups.get("t") else None
+        if kind == "on":
+            value = groups["v"].strip()
+            depends_on = (target, "runs", value)
+            attribute = "requires"
+        elif kind == "where":
+            value = f"where {target} lives"
+            depends_on = (target, "lives_in", None)
+            attribute = "depends_on"
+        elif kind == "attr":
+            value = f"{_possessive(target)} {groups['a'].strip()}"
+            depends_on = (target, groups["a"], None)
+            attribute = "depends_on"
+        else:
+            value = groups["v"].strip()
+            depends_on = (None, None, value)
+            attribute = "requires"
+        parsed = Parsed(subject, attribute, value, context, valid_from, depends_on)
+        if looks_valid(parsed):
+            return parsed
+    return None
+
+
+def looks_valid(parsed: Parsed) -> bool:
+    """Refuse instead of guessing: reject results that are clearly broken.
+
+    Without this, "hey, so I moved to Pune" became subject "hey, so I", and
+    "I moved to Pune and I work at TCS" became the city "Pune and I work at TCS".
+    """
+    subject_words = parsed.subject.lower().split()
+    if not 1 <= len(subject_words) <= 5 or "," in parsed.subject:
+        return False
+    if any(word in BAD_SUBJECT_WORDS for word in subject_words):
+        return False
+    value_words = parsed.value.split()
+    if not 1 <= len(value_words) <= 10:
+        return False
+    # A value that contains a new clause ("Pune and I work at TCS") is two facts glued together.
+    if re.search(r"\b(?:i|i'm|my|we|he|she|they)\b", parsed.value, re.I):
+        return False
+    return 1 <= len(parsed.attribute.split()) <= 4
+
+
+def parse_sentence(sentence: str, name: str, today: date | None = None) -> Parsed:
+    """Understand ONE simple English sentence, or raise ParseError.
+
+    `today` is used for relative dates like "last week" (tests pass a fixed day).
+    """
+    today = today or date.today()
+    text = clean(sentence)
+    text, valid_from = extract_date(text)
+    text, relative = extract_relative_date(text, today)
+    valid_from = valid_from or relative
     text, context = extract_context(text)
     text = clean(text)  # tidy again after removing the date/context
+
+    dependency = parse_dependency(text, name, context, valid_from)
+    if dependency:
+        return dependency
 
     for pattern, attribute in COMPILED:
         match = pattern.fullmatch(text)
@@ -174,10 +364,64 @@ def parse_sentence(sentence: str, name: str) -> Parsed:
             role = groups["role"].strip()
             article = "an" if role[:1].lower() in "aeiou" else "a"
             value = f"{value} as {article} {role}"
-        if subject and value:
-            return Parsed(subject, attribute, value, context, valid_from)
+        parsed = Parsed(subject, attribute, value, context, valid_from)
+        if subject and value and looks_valid(parsed):
+            return parsed
 
+    if NEGATION.search(text):
+        raise NegationError(NEGATION_HELP)
     raise ParseError("Sentence did not match any known pattern.")
+
+
+# ---------------------------------------------------------------------------
+# Whole chat messages: several sentences, or "…and…" joining two facts.
+# ---------------------------------------------------------------------------
+# Split "X and I Y" / "X, but my Z…": only where a NEW subject follows, so
+# "I drink tea and coffee" stays one fact.
+CLAUSE_SPLIT = re.compile(
+    r"\s*,?\s+(?i:and|but|plus|also)\s+(?=(?i:i|i'm|i've|my|also)\b|[A-Z])"
+)
+
+
+@dataclass
+class ChatExtraction:
+    """What a chat message contained: the facts understood, and the bits that weren't."""
+
+    facts: list[Parsed]
+    not_understood: list[tuple[str, str]]  # (the text, a friendly reason)
+
+
+def _try(sentence: str, name: str, today: date | None) -> Parsed | ParseError:
+    """parse_sentence, but return the error instead of raising it."""
+    try:
+        return parse_sentence(sentence, name, today)
+    except ParseError as error:
+        return error
+
+
+def extract_facts(message: str, name: str, today: date | None = None) -> ChatExtraction:
+    """Find every fact in a chat message, e.g.
+    "Hey! I moved to Pune last week and I work at TCS now." -> two facts.
+    """
+    facts, skipped = [], []
+    # Sentences first (". ! ? ;" or new lines), then "…and I…" inside each.
+    for sentence in re.split(r"(?<=[.!?;])\s+|\n+", message):
+        if not clean(sentence):
+            continue
+        parts = [p for p in CLAUSE_SPLIT.split(sentence) if clean(p)]
+        results = [_try(part, name, today) for part in parts]
+        if len(parts) > 1 and not all(isinstance(r, Parsed) for r in results):
+            # Splitting didn't work out; maybe the whole sentence is one fact.
+            whole = _try(sentence, name, today)
+            if isinstance(whole, Parsed):
+                parts, results = [sentence], [whole]
+        for part, result in zip(parts, results):
+            if isinstance(result, Parsed):
+                facts.append(result)
+            else:
+                reason = str(result) if result.friendly else "I couldn't turn this into a fact."
+                skipped.append((clean(part), reason))
+    return ChatExtraction(facts, skipped)
 
 
 def normalize_word(text: str) -> str:

@@ -27,6 +27,8 @@ function NowChip({ line, event }) {
   const pop = isNew && landed && !event.duplicate && event.action !== 'COEXIST'
   const snap = isNew && landed && event.action === 'COEXIST'
   const pulse = isOld && landed && event.duplicate
+  // A fact this one relies on just changed: shake it in amber.
+  const alarm = landed && (event?.warnings || []).some((w) => w.memory_id === line.id)
 
   // While a duplicate is flying in, show the bar at its old size; it grows on landing.
   const confirmations = isOld && event.duplicate && !landed
@@ -40,9 +42,11 @@ function NowChip({ line, event }) {
   if (pop) animate = { opacity: 1, scale: [0.55, 1.16, 1], transition: { duration: 0.6 } }
   if (snap) animate = { opacity: 1, x: [70, 0], scale: [0.85, 1], transition: { type: 'spring', stiffness: 520, damping: 18 } }
   if (pulse) animate = { opacity: 1, scale: [1, 1.12, 1, 1.06, 1], transition: { duration: 0.9 } }
+  if (alarm) animate = { opacity: 1, x: [0, -8, 8, -6, 6, 0], scale: [1, 1.05, 1], transition: { duration: 0.7, delay: 0.3 } }
 
-  const colour = leaving ? NEON.grey : NEON.green
-  const glowing = pop || pulse || snap
+  const review = line.needs_review && !leaving
+  const colour = leaving ? NEON.grey : review ? NEON.amber : NEON.green
+  const glowing = pop || pulse || snap || alarm
 
   return (
     <motion.div
@@ -60,7 +64,7 @@ function NowChip({ line, event }) {
       }}
     >
       <div className="flex items-center gap-2 text-lg font-bold" style={{ color: colour }}>
-        <span>✅</span>
+        <span aria-hidden>{review ? '⚠️' : '✅'}</span>
         <span className="relative">
           {line.value}
           {/* The animated strikethrough when this fact is being replaced. */}
@@ -88,6 +92,16 @@ function NowChip({ line, event }) {
         {line.note}
         {confirmations > 0 && <span className="ml-1 text-white/70">· confirmed {confirmations + 1}×</span>}
       </div>
+      {/* Dependencies: what this fact relies on, and a warning if that changed. */}
+      {line.depends_on && (
+        <div className="mt-1 text-xs text-white/55">🔗 relies on {line.depends_on}</div>
+      )}
+      {review && (
+        <div className="mt-1.5 rounded-lg px-2 py-1 text-xs font-semibold"
+          style={{ background: NEON.amber + '22', color: NEON.amber }} role="status">
+          Needs review: {line.review?.replace(/^⚠️\s*/, '')}
+        </div>
+      )}
     </motion.div>
   )
 }
@@ -179,8 +193,15 @@ export default function TopicCard({ topic, event }) {
   const history = lines.filter((l) => l.state === 'old')
   const ignored = lines.filter((l) => l.state === 'rejected' && !l.duplicate && l.id !== spotlightId)
 
-  const caption = captionFor(mine, lines)
-  const accent = mine ? neonFor(mine.card.colour) : null
+  // A change in ANOTHER topic can affect this one (a dependency). Then this card
+  // gets the warning as its caption, in amber, and its chip shakes.
+  const warned = !mine && event?.stage === 'landed'
+    ? (event.warnings || []).find((w) => lines.some((l) => l.id === w.memory_id))
+    : null
+  const chipEvent = mine || (warned ? { stage: 'landed', warnings: event.warnings } : null)
+
+  const caption = warned ? warned.message : captionFor(mine, lines)
+  const accent = warned ? NEON.amber : mine ? neonFor(mine.card.colour) : null
 
   return (
     <motion.article
@@ -223,7 +244,7 @@ export default function TopicCard({ topic, event }) {
           const nextHidden = next && mine?.memoryId === next.id && mine.stage === 'arriving'
           return (
             <div key={line.id} className="flex flex-col sm:flex-row">
-              <NowChip line={line} event={mine} />
+              <NowChip line={line} event={chipEvent} />
               {next && !nextHidden && (
                 <Link key={`${line.id}-${next.id}`} draw={mine?.action === 'COEXIST' && mine.memoryId === next.id} />
               )}
