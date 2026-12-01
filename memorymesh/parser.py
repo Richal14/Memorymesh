@@ -121,6 +121,7 @@ PATTERNS = [
     (rf"{S} (?:am|is|are) (?P<v>\d{{1,3}}) (?:years?|yrs) old", "age"),
     (rf"{S} (?:am|is|are|was) from {V}", "hometown"),
     (rf"{S} (?:runs|run|is running|are running|uses|use) {V}", "runs"),
+    (rf"{S} (?:migrated|upgraded|was upgraded|has been upgraded|was migrated) to {V}", "runs"),
     (rf"{S} (?:own|owns|have|has) (?:a |an )?{V}", "owns"),
 ]
 COMPILED = [(re.compile(p, re.I), attribute) for p, attribute in PATTERNS]

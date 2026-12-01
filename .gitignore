@@ -7,6 +7,10 @@ venv/
 # Secrets: your real API key lives here. Commit .env.example instead.
 .env
 
+# Frontend packages and build output (rebuilt by npm install / npm run build)
+node_modules/
+web/dist/
+
 # Python bytecode caches, created automatically when code runs
 __pycache__/
 *.py[cod]

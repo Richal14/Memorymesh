@@ -1,0 +1,53 @@
+// The top of the page: big title, one-line explanation, and the demo button.
+import { motion } from 'framer-motion'
+
+export default function Hero({ demoActive, onStartDemo }) {
+  return (
+    <header className="pt-14 pb-8 text-center sm:pt-20">
+      <motion.div
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="glass mx-auto mb-6 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm text-white/80"
+      >
+        <span className="h-2 w-2 animate-pulse rounded-full bg-neon-green" />
+        Works offline · explains every decision
+      </motion.div>
+
+      <motion.h1
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.05, type: 'spring', stiffness: 120 }}
+        className="text-5xl font-extrabold leading-[1.02] tracking-tight sm:text-7xl"
+      >
+        <span className="gradient-text">MemoryMesh</span>
+        <span className="mt-3 block text-2xl font-semibold text-white/90 sm:text-4xl">
+          AI memory that never gets confused
+        </span>
+      </motion.h1>
+
+      <motion.p
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.25 }}
+        className="mx-auto mt-5 max-w-xl text-lg text-white/65"
+      >
+        Tell it facts in plain English. It works out what's new, what changed and
+        what to ignore, and shows you why.
+      </motion.p>
+
+      {!demoActive && (
+        <motion.button
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ delay: 0.4 }}
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.96 }}
+          onClick={onStartDemo}
+          className="glass mt-7 rounded-full px-6 py-3 font-semibold text-white"
+        >
+          ▶ Play the guided demo
+        </motion.button>
+      )}
+    </header>
+  )
+}

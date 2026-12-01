@@ -31,6 +31,9 @@ from memorymesh.parser import ParseError, extract_date, parse_sentence, parse_wi
         ("My brother lives in Goa", "Richal's brother", "lives_in", "Goa", "general", None),
         ("Server B runs Ubuntu 24.04 since 2025-02-10", "Server B", "runs", "Ubuntu 24.04",
          "general", "2025-02-10"),
+        ("Server A migrated to Python 3.12", "Server A", "runs", "Python 3.12", "general", None),
+        ("Server A was upgraded to Python 3.13 in June 2026", "Server A", "runs", "Python 3.13",
+         "general", "2026-06-01"),
     ],
 )
 def test_parse_sentence(sentence, subject, attribute, value, context, valid_from):

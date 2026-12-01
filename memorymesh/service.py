@@ -1,0 +1,265 @@
+"""High-level actions used by the web API: one function per thing a user does.
+
+Each function takes a database connection, uses the existing building blocks
+(parser, engine, ask, phrasing) and returns plain dicts and lists, which the
+API sends back as JSON. Nothing here decides conflicts itself; that is still
+the engine's job.
+"""
+
+import os
+from dataclasses import replace
+
+from memorymesh import ask, db, phrasing
+from memorymesh.engine import add_fact
+from memorymesh.models import ACTIVE, REJECT, REJECTED, SUPERSEDED, Fact, Memory
+from memorymesh.parser import Parsed, ParseError, parse_sentence, parse_with_llm
+
+# "Who said this?" choices -> (source stored in memory, default confidence).
+# Same mapping as the Streamlit app.
+WHO_SAID = {
+    "me": ("user", 0.9),
+    "colleague": ("colleague", 0.8),
+    "website": ("website", 0.7),
+    "unknown": ("unknown", 0.5),
+}
+
+NOT_UNDERSTOOD = (
+    "Sorry, I didn't understand that. Try a simple sentence like “I live in Pune” "
+    "or “Server A's Python version is 3.12”, or send subject, attribute and value."
+)
+
+STATUS_COLOUR = {ACTIVE: "green", SUPERSEDED: "grey", REJECTED: "red"}
+
+
+def default_name() -> str:
+    """Who "I" means when no name is given (set MEMORYMESH_USER_NAME to change)."""
+    return os.getenv("MEMORYMESH_USER_NAME", "").strip() or "Richal"
+
+
+# ---------------------------------------------------------------------------
+# Turning a sentence into a Fact
+# ---------------------------------------------------------------------------
+def build_fact(
+    sentence: str,
+    who: str = "me",
+    name: str | None = None,
+    use_llm: bool = False,
+    subject: str | None = None,
+    attribute: str | None = None,
+    value: str | None = None,
+    context: str | None = None,
+    confidence: float | None = None,
+    valid_from: str | None = None,
+) -> Fact:
+    """Understand a sentence (plus optional overrides) and build a Fact.
+
+    Raises ParseError with a friendly message if the sentence isn't understood,
+    or ValueError if the resulting fact is incomplete.
+    """
+    name = (name or "").strip() or default_name()
+    sentence = (sentence or "").strip()
+    source, default_confidence = WHO_SAID[who]
+    subject, attribute, value = (x.strip() if x else "" for x in (subject, attribute, value))
+
+    if subject and attribute and value:
+        parsed = Parsed(subject, attribute, value)          # overrides win
+    elif not sentence:
+        raise ParseError("Please send a sentence, e.g. “I live in Pune”.")
+    else:
+        try:
+            parsed = parse_sentence(sentence, name)
+        except ParseError:
+            parsed = None
+            if use_llm:
+                try:
+                    parsed = parse_with_llm(sentence, name)
+                except Exception:
+                    parsed = None  # the AI couldn't help either
+        if parsed is None:
+            raise ParseError(NOT_UNDERSTOOD)
+        parsed = replace(
+            parsed,
+            subject=subject or parsed.subject,
+            attribute=attribute or parsed.attribute,
+            value=value or parsed.value,
+        )
+
+    return Fact(
+        subject=parsed.subject,
+        attribute=parsed.attribute,
+        value=parsed.value,
+        text=sentence,
+        context=(context or "").strip() or parsed.context,
+        source=source,
+        confidence=default_confidence if confidence is None else confidence,
+        valid_from=valid_from or parsed.valid_from,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Remembering a fact
+# ---------------------------------------------------------------------------
+def remember(conn, fact: Fact, use_llm: bool = False) -> dict:
+    """Send a fact through the engine; return the decision, card and updated topic."""
+    result = add_fact(conn, fact, use_llm=use_llm)
+    decision = result.decision
+    memory = db.get_memory(conn, result.memory_id)
+    related = db.get_memory(conn, decision.related_memory_id) if decision.related_memory_id else None
+    card = phrasing.result_card(decision.action, memory, related, decision.reason, decision.engine)
+    return {
+        "decision": {
+            "action": decision.action,
+            "related_memory_id": decision.related_memory_id,
+            "engine": decision.engine,
+            "reason": decision.reason,
+            "llm_fallback": "LLM unavailable" in decision.reason,
+        },
+        "card": vars(card),
+        "memory": memory_dict(memory),
+        "topic": topic_view(conn, memory.subject, memory.attribute),
+    }
+
+
+def memory_dict(memory: Memory) -> dict:
+    """A memory as a dict, plus a friendly "who said it"."""
+    data = vars(memory).copy()
+    data["who"] = phrasing.who(memory.source)
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Topics as short stories
+# ---------------------------------------------------------------------------
+def topic_view(conn, subject: str, attribute: str, memories=None, conflicts=None) -> dict:
+    """One topic: friendly title, timeline lines (oldest first) and a short story."""
+    memories = memories if memories is not None else db.list_memories(conn)
+    conflicts = conflicts if conflicts is not None else db.list_conflicts(conn)
+    history = db.history(conn, subject, attribute)
+    conflicts_by_new_id = {c.new_memory_id: c for c in conflicts}
+    memories_by_id = {m.id: m for m in memories}
+    lines = phrasing.timeline(history, conflicts_by_new_id, memories_by_id)
+
+    # How often each memory was confirmed by a duplicate (the frontend grows
+    # that memory's confidence bar when this goes up).
+    confirmations = {}
+    for c in conflicts:
+        new, old = memories_by_id.get(c.new_memory_id), memories_by_id.get(c.existing_memory_id)
+        if new and old and c.decision == REJECT and phrasing.is_duplicate(new, old):
+            confirmations[old.id] = confirmations.get(old.id, 0) + 1
+
+    line_dicts = []
+    for memory, line in zip(history, lines):  # timeline() gives one line per memory
+        conflict = conflicts_by_new_id.get(memory.id)
+        related = memories_by_id.get(conflict.existing_memory_id) if conflict else None
+        line_dicts.append({
+            **vars(line),
+            "id": memory.id,
+            "confidence": memory.confidence,
+            "who": phrasing.who(memory.source),
+            "related_id": related.id if related else None,
+            "duplicate": bool(related and memory.status == REJECTED
+                              and phrasing.is_duplicate(memory, related)),
+            "confirmations": confirmations.get(memory.id, 0),
+        })
+
+    return {
+        "subject": history[0].subject if history else subject,
+        "attribute": attribute,
+        "title": phrasing.topic_title(subject, attribute),
+        "story": topic_story(history, lines),
+        "current": [line.value for line in lines if line.state == "current"],
+        "lines": line_dicts,
+    }
+
+
+def topic_story(history: list[Memory], lines: list[phrasing.Line]) -> str:
+    """Tell a topic as a few plain sentences, current facts first.
+
+    Example: "Richal lives in Pune (since Mar 2026). Earlier: Delhi (Jan 2024 –
+    Mar 2026). Ignored: Mumbai (older than what I know (since Mar 2026))."
+    """
+    # timeline() makes exactly one line per memory, in the same order.
+    pairs = list(zip(history, lines))
+    current = [f"{phrasing.sentence(m)} ({line.note})." for m, line in pairs if line.state == "current"]
+    earlier = [f"{line.value} ({line.note})" for _, line in pairs if line.state == "old"]
+    ignored = [f"{line.value} ({line.note.removeprefix('ignored: ')})"
+               for _, line in pairs if line.state == "rejected"]
+
+    parts = current or ["Nothing is currently believed about this."]
+    if earlier:
+        parts.append("Earlier: " + "; ".join(earlier) + ".")
+    if ignored:
+        parts.append("Ignored: " + "; ".join(ignored) + ".")
+    return " ".join(parts)
+
+
+def all_topics(conn) -> list[dict]:
+    """Every topic as a story, most recently changed first."""
+    memories = db.list_memories(conn)
+    conflicts = db.list_conflicts(conn)
+    return [
+        topic_view(conn, subject, attribute, memories, conflicts)
+        for subject, attribute in phrasing.topics_newest_first(memories)
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Asking, counting, graphing
+# ---------------------------------------------------------------------------
+def ask_question(conn, question: str, name: str | None = None, use_llm: bool = False) -> dict:
+    """Answer a question from memory and say what the answer was based on."""
+    answer = ask.answer(conn, question, (name or "").strip() or default_name(), use_llm=use_llm)
+    return {
+        "answer": answer.text,
+        "engine": answer.engine,
+        "based_on_text": ask.based_on_line(answer),
+        "based_on": [
+            {
+                "memory_id": m.id,
+                "value": m.value,
+                "who": phrasing.who(m.source),
+                "since": phrasing.friendly_date(m.valid_from),
+            }
+            for m in answer.based_on
+        ],
+    }
+
+
+def stats(conn) -> dict:
+    """The four headline numbers, in plain words."""
+    memories = db.list_memories(conn)
+    count = {status: sum(1 for m in memories if m.status == status)
+             for status in (ACTIVE, SUPERSEDED, REJECTED)}
+    return {
+        "remembered": count[ACTIVE],
+        "updated": count[SUPERSEDED],
+        "ignored": count[REJECTED],
+        "decisions": len(db.list_conflicts(conn)),
+        "topics": len(phrasing.topics_newest_first(memories)),
+    }
+
+
+def graph(conn) -> dict:
+    """Nodes (one per memory) and links (one per decision), ready for a chart library."""
+    memories = db.list_memories(conn)
+    conflicts = db.list_conflicts(conn)
+    nodes = [
+        {
+            "id": m.id,
+            "label": m.value + phrasing.context_phrase(m.context),
+            "topic": phrasing.topic_title(m.subject, m.attribute),
+            "status": m.status,
+            "colour": STATUS_COLOUR[m.status],
+        }
+        for m in reversed(memories)  # oldest first reads naturally
+    ]
+    links = [
+        {
+            "source": c.new_memory_id,
+            "target": c.existing_memory_id,
+            "action": c.decision,
+            "label": phrasing.ACTION_VERBS.get(c.decision, ""),
+        }
+        for c in reversed(conflicts)
+    ]
+    return {"nodes": nodes, "links": links}

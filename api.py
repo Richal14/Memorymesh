@@ -1,0 +1,304 @@
+"""MemoryMesh web API (FastAPI).
+
+Run it with:
+    uvicorn api:app --reload
+Then open http://127.0.0.1:8000/docs to try every endpoint in your browser.
+
+Endpoints
+    POST /facts       sentence + who said it  -> decision, result card, updated topic
+    GET  /topics      every topic as a friendly story (newest first)
+    POST /ask         question -> answer + what it was based on
+    GET  /stats       Remembered / Updated / Ignored / Decisions counts
+    GET  /graph       nodes (memories) + links (decisions) for a chart
+    POST /demo/next   add the next demo fact (one at a time)
+    POST /reset       erase all memories in one space
+
+"Spaces": every endpoint works on the "main" memory by default. Add
+?space=demo to look at the demo memory instead. /demo/next always writes to
+the demo space, so playing the demo never touches your real memories.
+
+The Streamlit app (app.py) still works on its own; this is a second way in.
+"""
+
+import threading
+from datetime import date
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from memorymesh import config, db, phrasing, service
+from memorymesh.demo import DEMO_FACTS
+from memorymesh.parser import ParseError
+
+Space = Literal["main", "demo"]
+Who = Literal["me", "colleague", "website", "unknown"]
+
+# A "space" query parameter shared by most endpoints.
+SPACE_QUERY = Query("main", description="Which memory to use: your own ('main') or the demo's.")
+
+
+# ---------------------------------------------------------------------------
+# Request and response shapes. Pydantic checks incoming JSON for us (wrong
+# types get a 422 error automatically) and /docs shows these as examples.
+# ---------------------------------------------------------------------------
+class FactIn(BaseModel):
+    """A new fact: usually just a sentence and who said it."""
+
+    sentence: str = Field("", examples=["I moved to Pune in March 2026"])
+    source: Who = Field("me", description="Who said this: me, colleague, website or unknown.")
+    name: str | None = Field(None, description="Who 'I' means. Default: MEMORYMESH_USER_NAME or Richal.")
+    # Optional "Advanced" overrides, same as the app's Advanced section.
+    subject: str | None = None
+    attribute: str | None = None
+    value: str | None = None
+    context: str | None = None
+    confidence: float | None = Field(None, ge=0.0, le=1.0)
+    valid_from: date | None = None
+    use_llm: bool | None = Field(None, description="Let AI help. Default: on if a key is set.")
+
+
+class DecisionOut(BaseModel):
+    action: str
+    related_memory_id: int | None = Field(None, description="The existing memory it was compared with.")
+    engine: str
+    reason: str
+    llm_fallback: bool
+
+
+class CardOut(BaseModel):
+    colour: str
+    icon: str
+    title: str
+    detail: str
+
+
+class MemoryOut(BaseModel):
+    id: int
+    subject: str
+    attribute: str
+    value: str
+    text: str
+    context: str
+    source: str
+    who: str
+    confidence: float
+    valid_from: str
+    valid_to: str | None
+    created_at: str
+    status: str
+
+
+class LineOut(BaseModel):
+    state: str = Field(description="current, old or rejected")
+    value: str
+    note: str
+    id: int = Field(description="Memory id, so a front end can animate the same fact as it moves.")
+    confidence: float
+    who: str
+    related_id: int | None = Field(None, description="The memory this one was compared with.")
+    duplicate: bool = Field(False, description="Rejected only because it was already known.")
+    confirmations: int = Field(0, description="How many duplicates confirmed this memory.")
+
+
+class TopicOut(BaseModel):
+    subject: str
+    attribute: str
+    title: str
+    story: str
+    current: list[str]
+    lines: list[LineOut]
+
+
+class FactResult(BaseModel):
+    decision: DecisionOut
+    card: CardOut
+    memory: MemoryOut
+    topic: TopicOut
+
+
+class AskIn(BaseModel):
+    question: str = Field(..., examples=["Where does Richal live?"])
+    name: str | None = None
+    use_llm: bool | None = None
+
+
+class BasedOnOut(BaseModel):
+    memory_id: int
+    value: str
+    who: str
+    since: str
+
+
+class AskOut(BaseModel):
+    answer: str
+    engine: str
+    based_on_text: str
+    based_on: list[BasedOnOut]
+
+
+class StatsOut(BaseModel):
+    remembered: int
+    updated: int
+    ignored: int
+    decisions: int
+    topics: int
+
+
+class NodeOut(BaseModel):
+    id: int
+    label: str
+    topic: str
+    status: str
+    colour: str
+
+
+class LinkOut(BaseModel):
+    source: int
+    target: int
+    action: str
+    label: str
+
+
+class GraphOut(BaseModel):
+    nodes: list[NodeOut]
+    links: list[LinkOut]
+
+
+class DemoOut(BaseModel):
+    step: int = Field(description="How many demo facts have been added so far.")
+    total: int
+    done: bool
+    fact_text: str | None = Field(None, description="The sentence that was just added.")
+    said_by: str | None = None
+    result: FactResult | None = None
+    next_fact: str | None = Field(None, description="Preview of the fact the next call will add.")
+
+
+class ResetOut(BaseModel):
+    space: Space
+    erased: int
+
+
+# ---------------------------------------------------------------------------
+# The app
+# ---------------------------------------------------------------------------
+def create_app(db_path: str | None = None) -> FastAPI:
+    """Build the API. Tests pass their own db_path so they never touch real data."""
+    main_path = db_path or config.db_path()
+    paths = {"main": main_path, "demo": str(Path(main_path).parent / "demo.db")}
+    connections = {}
+
+    # FastAPI may handle requests on several threads at once. One SQLite
+    # connection must not be used by two threads at the same time, so every
+    # request takes this lock while it reads or writes.
+    lock = threading.Lock()
+
+    def conn(space: str):
+        """Open each space's database the first time it is needed, then reuse it."""
+        if space not in connections:
+            connections[space] = db.connect(paths[space])
+        return connections[space]
+
+    def llm_allowed(requested: bool | None) -> bool:
+        """AI helps only when a key is set and the request didn't switch it off."""
+        return config.llm_configured() and requested is not False
+
+    app = FastAPI(
+        title="MemoryMesh API",
+        description="Conflict-aware long-term memory. Works fully offline; an AI key is optional.",
+        version="1.0.0",
+    )
+    # Let a web page running on this computer (any port) call the API.
+    # Other websites are NOT allowed, so they can't read or erase your memory.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.post("/facts", response_model=FactResult, status_code=201)
+    def add_fact(fact_in: FactIn, space: Space = SPACE_QUERY):
+        """Tell MemoryMesh something. Returns the decision and the topic's new story."""
+        use_llm = llm_allowed(fact_in.use_llm)
+        try:
+            fact = service.build_fact(
+                fact_in.sentence, fact_in.source, fact_in.name, use_llm,
+                fact_in.subject, fact_in.attribute, fact_in.value, fact_in.context,
+                fact_in.confidence,
+                fact_in.valid_from.isoformat() if fact_in.valid_from else None,
+            )
+        except ValueError as error:  # ParseError is a kind of ValueError
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        with lock:
+            return service.remember(conn(space), fact, use_llm)
+
+    @app.get("/topics", response_model=list[TopicOut])
+    def topics(space: Space = SPACE_QUERY):
+        """Every topic as a short story, most recently changed first."""
+        with lock:
+            return service.all_topics(conn(space))
+
+    @app.post("/ask", response_model=AskOut)
+    def ask_memory(ask_in: AskIn, space: Space = SPACE_QUERY):
+        """Ask a question in plain English."""
+        with lock:
+            return service.ask_question(conn(space), ask_in.question, ask_in.name,
+                                        llm_allowed(ask_in.use_llm))
+
+    @app.get("/stats", response_model=StatsOut)
+    def stats(space: Space = SPACE_QUERY):
+        """The headline numbers."""
+        with lock:
+            return service.stats(conn(space))
+
+    @app.get("/graph", response_model=GraphOut)
+    def graph(space: Space = SPACE_QUERY):
+        """Memories as nodes and decisions as links (for d3, vis.js, etc.)."""
+        with lock:
+            return service.graph(conn(space))
+
+    @app.post("/demo/next", response_model=DemoOut)
+    def demo_next():
+        """Add the next demo fact to the demo space. Call /reset?space=demo to start over.
+
+        The step is worked out from how many memories the demo space holds, so
+        it survives a server restart and needs no extra state.
+        """
+        with lock:
+            demo_conn = conn("demo")
+            step = len(db.list_memories(demo_conn))
+            total = len(DEMO_FACTS)
+            if step >= total:
+                return DemoOut(step=total, total=total, done=True)
+            fact = DEMO_FACTS[step]
+            # The demo always uses the rules, so it plays the same way every time.
+            result = service.remember(demo_conn, fact, use_llm=False)
+        step += 1
+        return DemoOut(
+            step=step,
+            total=total,
+            done=step >= total,
+            fact_text=fact.text,
+            said_by=phrasing.who(fact.source),
+            result=result,
+            next_fact=DEMO_FACTS[step].text if step < total else None,
+        )
+
+    @app.post("/reset", response_model=ResetOut)
+    def reset(space: Space = SPACE_QUERY):
+        """Erase every memory in one space (main by default). Cannot be undone."""
+        with lock:
+            space_conn = conn(space)
+            erased = len(db.list_memories(space_conn))
+            db.clear_all(space_conn)
+        return ResetOut(space=space, erased=erased)
+
+    return app
+
+
+# The app uvicorn runs: `uvicorn api:app`.
+app = create_app()

@@ -1,0 +1,116 @@
+/* Tailwind gives us utility classes like "rounded-3xl" or "text-white/70". */
+@import "tailwindcss";
+
+/* Theme: the font and our neon colours, usable as e.g. "text-neon-green". */
+@theme {
+  --font-sans: "Outfit Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #07060f;
+  --color-neon-green: #3dffa2;
+  --color-neon-cyan: #22d3ee;
+  --color-neon-red: #ff4d6d;
+  --color-neon-grey: #a1a1b5;
+  --color-neon-purple: #a855f7;
+  --color-neon-pink: #ec4899;
+}
+
+html { color-scheme: dark; }
+body {
+  margin: 0;
+  background: var(--color-ink);
+  color: #f4f4f8;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* ---- Glassmorphism: see-through frosted cards ---------------------------- */
+.glass {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+/* ---- The slowly moving glow blobs behind everything ---------------------- */
+.blob {
+  position: absolute;
+  width: 60vmax;
+  height: 60vmax;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.38;
+  mix-blend-mode: screen;
+  will-change: transform;
+}
+.blob-purple {
+  background: radial-gradient(circle, #8b5cf6 0%, transparent 62%);
+  top: -22vmax; left: -18vmax;
+  animation: mm-drift-a 28s ease-in-out infinite alternate;
+}
+.blob-pink {
+  background: radial-gradient(circle, #ec4899 0%, transparent 62%);
+  top: 18vh; right: -26vmax;
+  animation: mm-drift-b 34s ease-in-out infinite alternate;
+}
+.blob-cyan {
+  background: radial-gradient(circle, #22d3ee 0%, transparent 62%);
+  bottom: -30vmax; left: 10vw;
+  animation: mm-drift-c 31s ease-in-out infinite alternate;
+}
+@keyframes mm-drift-a { to { transform: translate(28vw, 22vh) scale(1.18); } }
+@keyframes mm-drift-b { to { transform: translate(-24vw, 30vh) scale(0.9); } }
+@keyframes mm-drift-c { to { transform: translate(30vw, -26vh) scale(1.12); } }
+
+/* A faint grid on top of the blobs, for a "tech" feel. */
+.grid-overlay {
+  background-image:
+    linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+}
+
+/* ---- The big input's spinning rainbow border ------------------------------ */
+/* Only the gradient's angle turns, not the box. Our keyframe names start with
+   "mm-" so they never clash with Tailwind's own (Tailwind's "spin" rotates the
+   whole element!). */
+@property --mm-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+.glow-border {
+  background: conic-gradient(from var(--mm-angle), #a855f7, #ec4899, #22d3ee, #3dffa2, #a855f7);
+  animation: mm-border-turn 6s linear infinite;
+}
+@keyframes mm-border-turn { to { --mm-angle: 360deg; } }
+
+/* Gradient text for the big title. */
+.gradient-text {
+  background: linear-gradient(90deg, #f0abfc, #a78bfa 35%, #67e8f9 70%, #86efac);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Flowing dashes on graph links. */
+.flow {
+  stroke-dasharray: 3 9;
+  animation: mm-flow 1.2s linear infinite;
+}
+@keyframes mm-flow { to { stroke-dashoffset: -24; } }
+
+/* Blinking caret while an answer types out. */
+.caret {
+  display: inline-block;
+  width: 0.55ch;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: currentColor;
+  animation: mm-blink 0.9s steps(1) infinite;
+}
+@keyframes mm-blink { 50% { opacity: 0; } }
+
+/* Motion off (App.jsx sets data-motion on <html>; it starts from the
+   computer's "reduce motion" setting and the Motion switch can change it). */
+html[data-motion="reduced"] .blob,
+html[data-motion="reduced"] .glow-border,
+html[data-motion="reduced"] .flow,
+html[data-motion="reduced"] .caret { animation: none; }

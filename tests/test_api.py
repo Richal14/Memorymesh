@@ -1,0 +1,236 @@
+"""Tests for the FastAPI backend (api.py).
+
+TestClient calls the API directly in Python, with no server and no network.
+Each test gets its own temporary database folder.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api import create_app
+
+
+@pytest.fixture
+def client(tmp_path):
+    """An API client backed by a fresh temporary database."""
+    with TestClient(create_app(str(tmp_path / "test.db"))) as test_client:
+        yield test_client
+
+
+def tell(client, sentence, source="me", space="main", **extra):
+    """POST /facts and return the JSON reply (checking it succeeded)."""
+    response = client.post(f"/facts?space={space}",
+                            json={"sentence": sentence, "source": source, **extra})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+# --- POST /facts ----------------------------------------------------------------
+
+def test_post_fact_new_then_updated(client):
+    first = tell(client, "I live in Bangalore since 2024")
+    assert first["decision"]["action"] == "ADD"
+    assert first["card"] == {
+        "colour": "green", "icon": "✨", "title": "New: Richal lives in Bangalore.",
+        "detail": "This is the first thing I know about this.",
+    }
+    assert first["memory"]["valid_from"] == "2024-01-01"
+
+    second = tell(client, "I moved to Pune in March 2026")
+    assert second["decision"]["action"] == "REPLACE"
+    assert second["decision"]["engine"] == "rules"
+    assert second["card"]["title"] == "Updated: Richal now lives in Pune."
+    assert second["card"]["detail"] == "“Bangalore” is moved to history."
+    topic = second["topic"]
+    assert topic["title"] == "Where Richal lives"
+    assert topic["current"] == ["Pune"]
+    assert [line["state"] for line in topic["lines"]] == ["old", "current"]
+    assert topic["story"] == ("Richal lives in Pune (since Mar 2026). "
+                              "Earlier: Bangalore (Jan 2024 – Mar 2026).")
+
+
+def test_post_fact_unknown_source_is_ignored(client):
+    tell(client, "I live in Pune")
+    reply = tell(client, "Richal lives in Chennai", source="unknown")
+    assert reply["decision"]["action"] == "REJECT"
+    assert reply["card"]["colour"] == "red"
+    assert "an unknown source is less reliable than you" in reply["card"]["detail"].lower()
+    assert reply["memory"]["status"] == "rejected"
+    assert reply["memory"]["who"] == "an unknown source"
+
+
+def test_post_fact_with_overrides_and_name(client):
+    reply = tell(client, "", subject="Server A", attribute="python version", value="3.12",
+                 valid_from="2026-01-15", confidence=0.95)
+    assert reply["card"]["title"] == "New: Server A's python version is 3.12."
+    assert reply["memory"]["confidence"] == 0.95
+    assert reply["memory"]["valid_from"] == "2026-01-15"
+
+    reply = tell(client, "I live in Goa", name="Asha")
+    assert reply["memory"]["subject"] == "Asha"
+
+
+def test_post_fact_not_understood_gives_friendly_422(client):
+    response = client.post("/facts", json={"sentence": "Hello there"})
+    assert response.status_code == 422
+    assert "didn't understand" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"sentence": "I live in Pune", "source": "my cat"},   # unknown source
+        {"sentence": "I live in Pune", "confidence": 2},      # confidence above 1
+        {"sentence": "I live in Pune", "valid_from": "soon"},  # not a date
+    ],
+)
+def test_post_fact_rejects_bad_input(client, body):
+    assert client.post("/facts", json=body).status_code == 422
+
+
+def test_post_fact_gives_ids_for_animation(client):
+    first = tell(client, "I live in Pune")
+    dup = tell(client, "I live in Pune")
+    assert dup["card"]["colour"] == "grey"
+    assert dup["decision"]["related_memory_id"] == first["memory"]["id"]
+
+    lines = {line["id"]: line for line in dup["topic"]["lines"]}
+    original, repeat = lines[first["memory"]["id"]], lines[dup["memory"]["id"]]
+    assert original["confirmations"] == 1          # confidence bar can grow
+    assert original["who"] == "you"
+    assert repeat["duplicate"] is True
+    assert repeat["related_id"] == first["memory"]["id"]
+
+    rumour = tell(client, "Richal lives in Mumbai", source="unknown")
+    rumour_line = next(l for l in rumour["topic"]["lines"] if l["id"] == rumour["memory"]["id"])
+    assert (rumour_line["state"], rumour_line["duplicate"]) == ("rejected", False)
+
+
+# --- GET /topics ---------------------------------------------------------------
+
+def test_get_topics_newest_first_as_stories(client):
+    assert client.get("/topics").json() == []
+    tell(client, "I live in Delhi since 2024")
+    tell(client, "I drink tea at home")
+    tell(client, "I drink coffee at work")
+
+    topics = client.get("/topics").json()
+    assert [t["title"] for t in topics] == ["What Richal drinks", "Where Richal lives"]
+    assert topics[0]["story"].startswith("Richal drinks tea at home (since")
+    assert topics[0]["current"] == ["tea at home", "coffee at work"]
+
+
+# --- POST /ask -------------------------------------------------------------------
+
+def test_post_ask(client):
+    tell(client, "I live in Delhi since 2024")
+    tell(client, "I moved to Pune in March 2026")
+    reply = client.post("/ask", json={"question": "Where do I live?"}).json()
+    assert reply["answer"] == "Richal lives in Pune. Before that: Delhi (until Mar 2026)."
+    assert reply["engine"] == "rules"
+    assert reply["based_on_text"] == "Based on: you, Mar 2026 · you, Jan 2024"
+    assert [b["value"] for b in reply["based_on"]] == ["Pune", "Delhi"]
+
+
+def test_post_ask_requires_a_question(client):
+    assert client.post("/ask", json={}).status_code == 422
+
+
+# --- GET /stats ------------------------------------------------------------------
+
+def test_get_stats(client):
+    assert client.get("/stats").json() == {
+        "remembered": 0, "updated": 0, "ignored": 0, "decisions": 0, "topics": 0,
+    }
+    tell(client, "I live in Delhi since 2024")
+    tell(client, "I moved to Pune in March 2026")
+    tell(client, "I live in Pune")              # duplicate -> ignored
+    assert client.get("/stats").json() == {
+        "remembered": 1, "updated": 1, "ignored": 1, "decisions": 2, "topics": 1,
+    }
+
+
+# --- GET /graph --------------------------------------------------------------------
+
+def test_get_graph(client):
+    tell(client, "I live in Delhi since 2024")
+    tell(client, "I moved to Pune in March 2026")
+    graph = client.get("/graph").json()
+    assert [(n["label"], n["colour"]) for n in graph["nodes"]] == [("Delhi", "grey"), ("Pune", "green")]
+    assert graph["nodes"][0]["topic"] == "Where Richal lives"
+    [link] = graph["links"]
+    delhi, pune = graph["nodes"]
+    assert (link["source"], link["target"]) == (pune["id"], delhi["id"])
+    assert (link["action"], link["label"]) == ("REPLACE", "replaced")
+
+
+# --- POST /demo/next -------------------------------------------------------------
+
+def test_demo_next_steps_through_the_story(client):
+    tell(client, "I live in Bangalore since 2024")  # my own memory
+
+    first = client.post("/demo/next").json()
+    assert (first["step"], first["total"], first["done"]) == (1, 12, False)
+    assert first["fact_text"] == "I live in Delhi"
+    assert first["said_by"] == "you"
+    assert first["result"]["card"]["title"] == "New: Richal lives in Delhi."
+    assert first["next_fact"] == "I moved to Pune in March 2026"
+
+    second = client.post("/demo/next").json()
+    assert second["result"]["card"]["title"] == "Updated: Richal now lives in Pune."
+
+    for _ in range(10):
+        last = client.post("/demo/next").json()
+    assert (last["step"], last["done"], last["next_fact"]) == (12, True, None)
+
+    # Calling again after the end changes nothing.
+    extra = client.post("/demo/next").json()
+    assert (extra["step"], extra["done"], extra["result"]) == (12, True, None)
+
+    # The demo has its own memory; mine is untouched.
+    assert client.get("/stats?space=demo").json()["decisions"] == 7
+    assert client.get("/stats").json()["remembered"] == 1
+
+
+# --- POST /reset --------------------------------------------------------------------
+
+def test_reset_main_only(client):
+    tell(client, "I live in Pune")
+    client.post("/demo/next")
+
+    reply = client.post("/reset").json()
+    assert reply == {"space": "main", "erased": 1}
+    assert client.get("/stats").json()["remembered"] == 0
+    assert client.get("/stats?space=demo").json()["remembered"] == 1  # demo untouched
+
+
+def test_reset_demo_restarts_the_demo(client):
+    client.post("/demo/next")
+    client.post("/demo/next")
+    assert client.post("/reset?space=demo").json() == {"space": "demo", "erased": 2}
+    assert client.post("/demo/next").json()["step"] == 1
+
+
+def test_unknown_space_is_rejected(client):
+    assert client.get("/stats?space=other").status_code == 422
+
+
+# --- AI key set but unreachable: still works --------------------------------------
+
+def test_llm_fallback_through_the_api(client, monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "fake-key-for-testing")
+    monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:9/v1")  # closed local port
+    tell(client, "I live in Delhi")
+    reply = tell(client, "I moved to Pune")
+    assert reply["decision"]["action"] == "REPLACE"
+    assert reply["decision"]["engine"] == "rules"
+    assert reply["decision"]["llm_fallback"] is True
+
+    # use_llm=false skips the AI entirely.
+    quiet = tell(client, "I live in Goa", use_llm=False)
+    assert quiet["decision"]["llm_fallback"] is False
+
+
+def test_docs_page_is_available(client):
+    assert client.get("/docs").status_code == 200
+    assert "/facts" in client.get("/openapi.json").json()["paths"]

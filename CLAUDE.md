@@ -52,7 +52,22 @@ an optional upgrade:
 ## Layout
 
 ```
-app.py                  Streamlit UI, one column, no tabs/sidebar: numbers, ▶ demo,
+dev.py                  ONE command for everything: `python dev.py` starts the API
+                        (port 8765) + the React frontend (5173), npm-installs on first
+                        run, stops both on Ctrl+C (taskkill /T on Windows)
+web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend (the
+                        main UI). Talks to the API through Vite's /api proxy
+  src/App.jsx           Page layout + play(): the step-by-step animation story
+  src/components/       Hero, Stats (count-up), FactInput (chips, source picker),
+                        EventBanner, DemoBar, TopicCard (Now/History/Ignored + all
+                        per-decision animations), FlyingFact, AskChat, MemoryGraph
+  src/lib/api.js        Every fetch to the backend
+  src/lib/look.js       Neon colours + plain-English captions
+api.py                  FastAPI backend: create_app(db_path) + module-level `app`.
+                        POST /facts, GET /topics, POST /ask, GET /stats, GET /graph,
+                        POST /demo/next, POST /reset; ?space=main|demo on each
+app.py                  Streamlit UI (kept as a backup front end; works on its own).
+                        One column, no tabs/sidebar: numbers, ▶ demo,
                         1. Tell me something, result card, 2. Your memories (topic
                         cards), 3. Ask; graph / decision log / settings in expanders
 memorymesh/
@@ -62,6 +77,9 @@ memorymesh/
                         timelines, reject reasons, Graphviz DOT. Read-only
   ask.py                answer(conn, question, name): keyword/subject matching over
                         active memories; optional LLM fallback; based_on_line()
+  service.py            What the API does, as plain functions returning dicts:
+                        build_fact, remember, topic_view/topic_story, all_topics,
+                        ask_question, stats, graph. Orchestrates; decides nothing
   models.py             Dataclasses: Fact (input), Memory, Decision, Conflict, AddResult;
                         decision and status constants
   rules.py              decide(fact, active_memories) -> Decision. Pure, no database
@@ -83,6 +101,8 @@ tests/
   test_ask.py           Questions -> answers and "based on" lines; LLM fallback
   test_app.py           Streamlit AppTest: sentence flow, cards, ask, step-by-step demo,
                         erase, AI switch + fallback
+  test_api.py           FastAPI TestClient: every endpoint, bad input (422), spaces,
+                        demo stepping, reset, AI fallback
 pytest.ini              Lets tests import memorymesh from the project root
 .claude/launch.json     Starts the app for Claude's browser preview (port 8501)
 screenshots/            Screenshots of the app (for README / pitch)
@@ -100,6 +120,48 @@ screenshots/            Screenshots of the app (for README / pitch)
   "(LLM unavailable, used rules: ...)". Decisions record `engine` = `llm` or `rules`.
 - Tests fake the client (`FakeClient`) or monkeypatch `llm.decide`; the one
   "real client" test points at closed local port `127.0.0.1:9`.
+
+### Web frontend notes (`web/`)
+
+- Animation stages (see the top of `TopicCard.jsx`): `leaving` (REPLACE/MODIFY:
+  strikethrough before anything moves) → `arriving` (new data shown, incoming chip
+  hidden while `FlyingFact` flies from the input) → `landed` (pop / snap + cyan link /
+  pulse + bar grows / shake) → `settled` (rejected chip slides into the Ignored pile).
+- Chips use `layoutId="mem-<id>"` so the same fact animates between Now, History and
+  Ignored. The API's topic `lines` carry `id`, `related_id`, `duplicate`,
+  `confirmations` for exactly this.
+- Colours: green = new/updated, cyan = kept both (backend "blue"), red = ignored,
+  grey = already known. Duplicates are hidden from the Ignored pile and shown as
+  "confirmed N×" on the original.
+- Motion switch: starts from the OS "reduce motion" setting; the user can override
+  (saved in localStorage `mm-motion`). `<html data-motion>` drives the CSS animations,
+  `MotionConfig` drives Framer. `fly()` always has a 1.6 s timeout so it can't hang.
+- CSS keyframes are prefixed `mm-`: Tailwind's own `spin` keyframes rotate the
+  element, and a name clash once made the whole input box spin.
+- Effects must use braces: `useEffect(() => { el.scrollIntoView() })`. New browsers
+  return a Promise from scrollIntoView, which React treats as a broken clean-up.
+- Check it builds: `cd web; npm run build`. Node lives in `C:\Program Files\nodejs`
+  (may be missing from an old terminal's PATH; dev.py finds it anyway).
+- `.claude/launch.json` "memorymesh-web" runs dev.py against `data/preview/` so
+  previews never touch the real memory.
+
+### API notes (`api.py`)
+
+- Module names used in conversation map to files: memory_store = `db.py`,
+  conflict_engine = `engine.py` + `rules.py`, fact_parser = `parser.py`,
+  retrieval = `ask.py`.
+- Spaces: `main` (default) and `demo` (`demo.db` next to the main DB). `/demo/next`
+  always writes to `demo`, always with the rules, and works out its step from the
+  number of demo memories (no extra state). `/reset?space=demo` restarts it.
+- `source` is one of me / colleague / website / unknown (same mapping as the app).
+  Unparseable sentences return 422 with a friendly `detail`.
+- One SQLite connection per space, guarded by a `threading.Lock`, because FastAPI
+  runs sync endpoints on several threads.
+- CORS allows only `localhost` / `127.0.0.1` origins (any port), so other websites
+  can't read or erase memory. No authentication: this is a local-only server.
+- Tests use `create_app(str(tmp_path / "test.db"))`; importing `api` doesn't open a DB.
+- Windows PowerShell 5.1's `Invoke-RestMethod` shows the UTF-8 replies garbled
+  (`â¨`); the API is fine — check in a browser or with `curl.exe`.
 
 ### UI notes (`app.py`)
 
@@ -163,7 +225,9 @@ placeholders in SQL, never string formatting.
 ```powershell
 .\.venv\Scripts\Activate.ps1                 # activate the virtual environment
 python -m pip install -r requirements.txt    # install dependencies
-streamlit run app.py                         # start the app at http://localhost:8501
+python dev.py                                # start EVERYTHING; open http://localhost:5173
+uvicorn api:app --reload                     # API only; try it at http://127.0.0.1:8000/docs
+streamlit run app.py                         # start the (backup) app at http://localhost:8501
 python -m pytest                             # run all tests
 Copy-Item .env.example .env                  # create local settings (optional)
 ```
