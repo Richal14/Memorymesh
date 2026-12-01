@@ -1,0 +1,70 @@
+{
+  "scenarios": 72,
+  "checks": 72,
+  "overall": {
+    "memorymesh": 66,
+    "naive": 25
+  },
+  "categories": [
+    {
+      "key": "replace",
+      "scenarios": 8,
+      "memorymesh": 8,
+      "naive": 8
+    },
+    {
+      "key": "modify",
+      "scenarios": 6,
+      "memorymesh": 6,
+      "naive": 4
+    },
+    {
+      "key": "coexist",
+      "scenarios": 10,
+      "memorymesh": 10,
+      "naive": 0
+    },
+    {
+      "key": "reject",
+      "scenarios": 8,
+      "memorymesh": 8,
+      "naive": 0
+    },
+    {
+      "key": "duplicate",
+      "scenarios": 6,
+      "memorymesh": 6,
+      "naive": 6
+    },
+    {
+      "key": "out_of_order",
+      "scenarios": 8,
+      "memorymesh": 8,
+      "naive": 0
+    },
+    {
+      "key": "context",
+      "scenarios": 6,
+      "memorymesh": 6,
+      "naive": 1
+    },
+    {
+      "key": "temporal",
+      "scenarios": 6,
+      "memorymesh": 6,
+      "naive": 1
+    },
+    {
+      "key": "dependency",
+      "scenarios": 8,
+      "memorymesh": 8,
+      "naive": 4
+    },
+    {
+      "key": "hard",
+      "scenarios": 6,
+      "memorymesh": 0,
+      "naive": 1
+    }
+  ]
+}

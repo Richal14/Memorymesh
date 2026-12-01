@@ -78,6 +78,39 @@ function ResultCard({ result, onShowMemory }) {
   )
 }
 
+// Compare mode: the same question, answered by a normal memory and by MemoryMesh.
+function CompareCard({ compare }) {
+  const differs = !compare.same
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div className="rounded-2xl px-3 py-2"
+          style={{ background: differs ? NEON.red + '18' : 'rgba(255,255,255,0.05)',
+                   boxShadow: differs ? `inset 0 0 0 1px ${NEON.red}55` : 'none' }}>
+          <div className="text-xs font-semibold text-white/55">🗑️ Normal memory</div>
+          <div className="mt-0.5" style={{ color: differs ? NEON.red : undefined }}>{compare.naive.answer}</div>
+          {compare.naive.based_on_text && (
+            <div className="mt-0.5 text-xs text-white/40">{compare.naive.based_on_text}</div>
+          )}
+        </div>
+        <div className="rounded-2xl px-3 py-2"
+          style={{ background: NEON.green + '14', boxShadow: `inset 0 0 0 1px ${NEON.green}55` }}>
+          <div className="text-xs font-semibold text-white/55">🧠 MemoryMesh</div>
+          <div className="mt-0.5" style={{ color: NEON.green }}>{compare.memorymesh.answer}</div>
+          {compare.memorymesh.based_on_text && (
+            <div className="mt-0.5 text-xs text-white/40">{compare.memorymesh.based_on_text}</div>
+          )}
+        </div>
+      </div>
+      <p className="text-xs text-white/55">
+        {differs
+          ? '⚖️ Different answers: the normal memory just trusts the last thing it heard.'
+          : '⚖️ Same answer here: this one is easy for both.'}
+      </p>
+    </div>
+  )
+}
+
 function AssistantMessage({ message, instant, onTyped, onShowMemory }) {
   if (message.pending) {
     return (
@@ -98,7 +131,8 @@ function AssistantMessage({ message, instant, onTyped, onShowMemory }) {
       {message.results?.map((result) => (
         <ResultCard key={result.memory.id} result={result} onShowMemory={onShowMemory} />
       ))}
-      {message.answer && (
+      {message.compare && <CompareCard compare={message.compare} />}
+      {message.answer && !message.compare && (
         <div>
           <p className="text-white/95">
             <Typewriter text={message.answer.answer} instant={instant || message.typed}
@@ -187,6 +221,7 @@ function VoiceButton({ onText, onError, disabled }) {
 // ---------------------------------------------------------------------------
 export default function ChatPanel({
   messages, onSend, busy, locked, inputRef, instant, onTyped, onShowMemory, top, className = '',
+  compare = false, onToggleCompare,
 }) {
   const [text, setText] = useState('')
   const [source, setSource] = useState('me')
@@ -266,6 +301,15 @@ export default function ChatPanel({
 
       {/* Examples, who said it, and the input */}
       <div className="space-y-3 border-t border-white/10 px-4 py-3">
+        <button type="button" onClick={onToggleCompare} aria-pressed={compare}
+          className={`flex w-full items-center justify-between rounded-2xl px-3 py-2 text-left text-sm ${
+            compare ? 'bg-neon-cyan/15 text-white ring-1 ring-neon-cyan/60' : 'bg-white/5 text-white/70 hover:bg-white/10'}`}>
+          <span>⚖️ <b>Compare</b> with a normal memory {compare && <span className="text-white/60">· ask a question to see both answers</span>}</span>
+          <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${compare ? 'bg-neon-cyan text-ink' : 'bg-white/15'}`}>
+            {compare ? 'ON' : 'OFF'}
+          </span>
+        </button>
+
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Examples you can send">
           {EXAMPLES.map((example) => (
             <button key={example.text} onClick={() => send(example.text, example.source)}

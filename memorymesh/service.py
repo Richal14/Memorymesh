@@ -11,11 +11,11 @@ import re
 from dataclasses import replace
 from datetime import date
 
-from memorymesh import ask, db, dependencies, phrasing, temporal
+from memorymesh import ask, db, dependencies, naive, phrasing, temporal
 from memorymesh.engine import add_fact, now_iso
 from memorymesh.models import ACTIVE, REJECT, REJECTED, SUPERSEDED, Fact, Memory
 from memorymesh.parser import Parsed, ParseError, extract_facts, parse_sentence, parse_with_llm
-from memorymesh.rules import day
+from memorymesh.rules import day, normalize
 
 # "Who said this?" choices -> (source stored in memory, default confidence).
 # Same mapping as the Streamlit app.
@@ -405,7 +405,8 @@ def chat(conn, message: str, who: str = "me", name: str | None = None,
 
     # Answer the last question, AFTER the new facts are in memory.
     answer = ask_question(conn, questions[-1], name, use_llm) if questions else None
-    return {"results": results, "answer": answer, "not_understood": not_understood}
+    return {"results": results, "answer": answer, "not_understood": not_understood,
+            "question": questions[-1] if questions else None}
 
 
 # ---------------------------------------------------------------------------
@@ -468,4 +469,36 @@ def timeline(conn) -> dict:
         "start": ordered[0] if ordered else today,
         "end": max(ordered[-1], today) if ordered else today,
         "dates": ordered,  # days when something started or stopped being true
+    }
+
+
+# ---------------------------------------------------------------------------
+# Compare mode: the same question to MemoryMesh and to a naive memory
+# ---------------------------------------------------------------------------
+def compare(conn, question: str, name: str | None = None, use_llm: bool = False) -> dict:
+    """Answer one question twice, from the SAME conversation:
+
+    * MemoryMesh: its normal answer.
+    * A naive append-only memory: the last fact it was told about that topic,
+      whoever said it, whatever date it mentions, whatever the context.
+      (MemoryMesh keeps every fact it was told, even ignored ones, so this is
+      exactly what "newest message wins" would have answered.)
+    """
+    name = (name or "").strip() or default_name()
+    mesh = ask_question(conn, question, name, use_llm)
+    parts = ask.understand_question(conn, question, name)
+    told = (naive.last_told(parts.memories, parts.subject, parts.attribute)
+            if parts.subject and parts.attribute else None)
+    if told:
+        naive_answer = {
+            "answer": phrasing.sentence(told) + ".",
+            "based_on_text": f"Based on: the last thing it was told ({phrasing.who(told.source)})",
+        }
+    else:
+        naive_answer = {"answer": "I don't know.", "based_on_text": ""}
+    return {
+        "question": question,
+        "memorymesh": mesh,
+        "naive": naive_answer,
+        "same": normalize(mesh["answer"]).startswith(normalize(naive_answer["answer"]).rstrip(".")),
     }

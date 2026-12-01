@@ -60,6 +60,9 @@ export default function Hero({ demoActive, onStartDemo, onStartStory }) {
           >
             Step through it myself
           </motion.button>
+          <a href="#results" className="px-3 py-3 font-semibold text-white/60 hover:text-white">
+            📊 See the proof ↓
+          </a>
           <a href="#how-it-works" className="px-3 py-3 font-semibold text-white/60 hover:text-white">
             How it works ↓
           </a>

@@ -69,7 +69,7 @@ web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend 
   src/lib/look.js       Neon colours + plain-English captions
 api.py                  FastAPI backend: create_app(db_path) + module-level `app`.
                         POST /chat, POST /facts, GET /topics (?as_of=), GET /timeline,
-                        POST /ask, GET /stats, GET /graph,
+                        POST /ask, POST /compare, GET /benchmark, GET /stats, GET /graph,
                         GET /demo, POST /demo/next, GET /reviews, GET /export,
                         POST /reset; ?space=main|demo; X-Visitor-Id header
 app.py                  Streamlit UI (kept as a backup front end; works on its own).
@@ -101,6 +101,11 @@ memorymesh/
   llm.py                Optional LLM engine: decide() asks an OpenAI-compatible API,
                         validates the JSON reply strictly, raises LLMError on any problem
   config.py             Reads settings from environment / .env (read on each call)
+  naive.py              NaiveMemory: the append-only baseline (newest told wins);
+                        last_told() for Compare mode
+  scenarios.py          72 benchmark stories in 10 categories, with expected answers
+  benchmark.py          Runs both memories on the stories; writes results.md and
+                        benchmark_results.json (python -m memorymesh.benchmark)
   demo.py               DEMO_FACTS: 12 facts that trigger every decision type;
                         DEMO_CAPTIONS: one Story mode caption per fact
 tests/
@@ -119,9 +124,12 @@ tests/
   test_dependencies.py  Links, warnings, resolving, one open review per fact
   test_temporal.py      Question periods and "believed on" for any day
   test_visitors.py      Private memories: isolation, clear, ids, upgrading old databases
+  test_benchmark.py     ≥60 stories, results.md matches a fresh run, fair baseline
 pytest.ini              Lets tests import memorymesh from the project root
 .claude/launch.json     Starts the app for Claude's browser preview (port 8501)
 screenshots/            Screenshots of the app (for README / pitch)
+results.md              Benchmark report (GENERATED; never edit numbers by hand)
+benchmark_results.json  Benchmark scores the test compares against
 ```
 
 ### Private memory per visitor (`db.py` owner column)
@@ -173,6 +181,31 @@ screenshots/            Screenshots of the app (for README / pitch)
   Checked: all 31 controls have accessible names.
 - Help/Motion buttons float top-right on ≥ sm; on phones they sit in the page header
   (floating at the bottom covered the Send button).
+
+### Benchmark and Compare mode (Phase D)
+
+- Baseline (`naive.py`): append-only, "the last fact told wins". Ignores source,
+  dates, context and dependencies. Fair on purpose: it gets ordinary updates and
+  repeats right (100% in those categories).
+- `benchmark.py` parses each story's sentences ONCE (shared parser) and gives the
+  same facts to both memories; MemoryMesh runs rules-only in `:memory:`. Checks:
+  `now` (optionally per context), `on` (a past day), `review` (dependencies).
+  Sentences nobody understands are dropped for both and listed.
+- "hard" category = realistic known limits (pronouns, "turned 31", "has 32 GB RAM",
+  "don't like … anymore", "in the morning"). MemoryMesh fails them today; they are
+  kept so the score shows limits too. Current real run: MemoryMesh 66/72, naive 25/72.
+- NEVER type benchmark numbers anywhere. After changing rules, parser or stories,
+  run `python -m memorymesh.benchmark`; `tests/test_benchmark.py` fails if
+  results.md / benchmark_results.json don't match a fresh run.
+- API: `GET /benchmark` runs it for real on first request (≈0.1 s) and caches it;
+  `POST /compare` answers a question from the visitor's memory twice: MemoryMesh,
+  and `naive.last_told()` over every stored memory (incl. rejected). `/chat` returns
+  `question` so the UI can compare it. `ask.understand_question()` is shared.
+- UI: "⚖️ Compare with a normal memory" switch in the chat → side-by-side card
+  (red if the answers differ). `Results` section (#results, hero link "📊 See the
+  proof"): two big numbers, bar pairs per category, all stories expandable.
+  Bars animate from ONE `useInView` on the chart: a 0-width bar can't be "seen"
+  by itself, so per-bar `whileInView` left some bars empty.
 
 ### Dependencies (`dependencies.py`, step 5 of `engine.add_fact`)
 

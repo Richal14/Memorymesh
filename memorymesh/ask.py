@@ -158,11 +158,23 @@ def overview(memories: list[Memory], subject: str) -> Answer | None:
     return Answer(" ".join(sentence(m) + "." for m in active), active)
 
 
-def answer(conn, question: str, name: str, use_llm: bool = False, client=None,
-           today: date | None = None) -> Answer:
-    """Answer a question from memory, in plain English.
+@dataclass
+class QuestionParts:
+    """What a question is about, worked out before anything is answered."""
 
-    Understands a time ("in 2025") and a context ("at work") in the question.
+    text: str                      # the question with time/context words removed
+    period: temporal.Period | None  # "in 2025" -> that year; None = now
+    context: str | None            # "at work" -> "work"; None = any
+    memories: list[Memory]         # everything in memory (newest first)
+    subjects: list[str]            # every subject the memory knows
+    subject: str | None            # who/what it asks about
+    attribute: str | None          # what about them ("lives_in"…)
+
+
+def understand_question(conn, question: str, name: str, today: date | None = None) -> QuestionParts:
+    """Find the who / what / when / where of a question.
+
+    Shared by answer() and by Compare mode, so both look at the same topic.
     """
     # Take the time and the context out first, so "at work" in "What does
     # Richal drink at work?" isn't mistaken for a question about jobs.
@@ -171,35 +183,48 @@ def answer(conn, question: str, name: str, use_llm: bool = False, client=None,
     context = None if context == "general" else context
     # Drop "'s" so "Server A's version" mentions the subject "Server A".
     q = normalize(re.sub(r"['’]s\b", "", text))
-    if not q:
-        return Answer("Please type a question.")
-    memories = db.list_memories(conn)
-    if not memories:
-        return Answer("My memory is empty. Tell me something first!")
-
+    memories = db.list_memories(conn) if q else []
     subjects = list({normalize(m.subject): m.subject for m in memories}.values())
-    subject = find_subject(q, subjects, name)
-    result = None
+    subject = find_subject(q, subjects, name) if memories else None
+    attribute = None
     if subject:
         attributes = list({m.attribute for m in memories
                            if normalize(m.subject) == normalize(subject)})
         attribute = find_attribute(q.split(), attributes)
-        if attribute:
-            result = answer_topic(conn, subject, attribute, context, period, today)
+    return QuestionParts(q, period, context, memories, subjects, subject, attribute)
+
+
+def answer(conn, question: str, name: str, use_llm: bool = False, client=None,
+           today: date | None = None) -> Answer:
+    """Answer a question from memory, in plain English.
+
+    Understands a time ("in 2025") and a context ("at work") in the question.
+    """
+    parts = understand_question(conn, question, name, today)
+    if not parts.text:
+        return Answer("Please type a question.")
+    if not parts.memories:
+        return Answer("My memory is empty. Tell me something first!")
+
+    result = None
+    if parts.subject:
+        if parts.attribute:
+            result = answer_topic(conn, parts.subject, parts.attribute, parts.context,
+                                  parts.period, today)
         else:
-            result = overview(memories, subject)
+            result = overview(parts.memories, parts.subject)
 
     if result is None and use_llm:
         try:
-            result = llm_answer(question, memories, client)
+            result = llm_answer(question, parts.memories, client)
         except Exception:
             result = None  # any LLM problem: fall through to the plain answer
 
     if result:
         return result
-    if subject is None:
-        return Answer("Who do you mean? I know about: " + ", ".join(subjects) + ".")
-    return Answer(f"I don't know that about {subject} yet.")
+    if parts.subject is None:
+        return Answer("Who do you mean? I know about: " + ", ".join(parts.subjects) + ".")
+    return Answer(f"I don't know that about {parts.subject} yet.")
 
 
 LLM_PROMPT = """Answer the question using ONLY the memories below. If they don't

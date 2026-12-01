@@ -57,6 +57,8 @@ export const api = {
   chat: (space, message, source) => post(`/chat?space=${space}`, { message, source }),
   topicsAsOf: (space, day) => request(`/topics?space=${space}&as_of=${day}`), // time travel
   timeline: (space) => request(`/timeline?space=${space}`),
+  compare: (space, question) => post(`/compare?space=${space}`, { question }), // Compare mode
+  benchmark: () => request('/benchmark'), // the real benchmark run (Results page)
   topics: (space) => request(`/topics?space=${space}`),
   stats: (space) => request(`/stats?space=${space}`),
   graph: (space) => request(`/graph?space=${space}`),

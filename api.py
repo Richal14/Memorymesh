@@ -14,6 +14,8 @@ Endpoints
     GET  /graph       nodes (memories) + links (decisions) for a chart
     GET  /demo        where the demo is + the next fact's story caption
     POST /demo/next   add the next demo fact (one at a time)
+    POST /compare     the same question to MemoryMesh and to a naive memory
+    GET  /benchmark   72 conflict stories: MemoryMesh vs a naive memory (real run)
     GET  /reviews     facts that need a review (a dependency changed)
     POST /reviews/{id}/resolve   mark one as checked
     GET  /export      download everything in your memory as JSON
@@ -37,7 +39,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from memorymesh import config, db, phrasing, service
+from memorymesh import benchmark, config, db, phrasing, service
 from memorymesh.demo import DEMO_CAPTIONS, DEMO_FACTS
 from memorymesh.engine import now_iso as engine_now
 from memorymesh.parser import ParseError
@@ -202,6 +204,25 @@ class ChatOut(BaseModel):
     results: list[FactResult] = Field(description="One result per fact found, in order.")
     answer: AskOut | None = Field(None, description="The answer, if the message asked something.")
     not_understood: list[NotUnderstoodOut] = Field(description="Parts that weren't facts, with why.")
+    question: str | None = Field(None, description="The question that was answered, if any.")
+
+
+class CompareIn(BaseModel):
+    question: str = Field(..., examples=["Where do I live?"])
+    name: str | None = None
+    use_llm: bool | None = None
+
+
+class NaiveAnswerOut(BaseModel):
+    answer: str
+    based_on_text: str
+
+
+class CompareOut(BaseModel):
+    question: str
+    memorymesh: AskOut = Field(description="MemoryMesh's answer.")
+    naive: NaiveAnswerOut = Field(description="What a naive 'newest message wins' memory would say.")
+    same: bool = Field(description="Did both give the same answer?")
 
 
 class TimelineOut(BaseModel):
@@ -420,6 +441,27 @@ def create_app(db_path: str | None = None) -> FastAPI:
             result=result,
             **preview(step),
         )
+
+    @app.post("/compare", response_model=CompareOut)
+    def compare(compare_in: CompareIn, space: Space = SPACE_QUERY, visitor: str = VISITOR):
+        """Ask your memory the same question twice: MemoryMesh vs a naive memory."""
+        with memory(space, visitor) as c:
+            return service.compare(c, compare_in.question, compare_in.name,
+                                   llm_allowed(compare_in.use_llm))
+
+    benchmark_cache = {}
+
+    @app.get("/benchmark")
+    def benchmark_results():
+        """The benchmark: 72 conflict stories, MemoryMesh vs a naive memory.
+
+        Run for real the first time it's asked for (well under a second),
+        then kept, so every number on the Results page comes from code that ran.
+        """
+        with lock:
+            if "results" not in benchmark_cache:
+                benchmark_cache["results"] = benchmark.run_benchmark()
+            return benchmark_cache["results"]
 
     @app.get("/reviews", response_model=list[ReviewOut])
     def reviews(space: Space = SPACE_QUERY, visitor: str = VISITOR):

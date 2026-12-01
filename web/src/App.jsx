@@ -23,6 +23,7 @@ import StorySummary from './components/StorySummary'
 import HowItWorks from './components/HowItWorks'
 import MemoryToolbar from './components/MemoryToolbar'
 import Welcome from './components/Welcome'
+import Results from './components/Results'
 
 const EMPTY_STATS = { remembered: 0, updated: 0, ignored: 0, decisions: 0, topics: 0 }
 const TODAY = new Date().toISOString().slice(0, 10)
@@ -89,6 +90,7 @@ export default function App() {
   const [summary, setSummary] = useState(null) // the "Story complete" totals
   const [tab, setTab] = useState('chat') // phones only: which half is shown
   const [welcome, setWelcome] = useState(firstVisit)
+  const [compare, setCompare] = useState(false) // Compare mode: questions answered twice
   const inputRef = useRef(null)
   const landFlight = useRef(() => {})
 
@@ -235,8 +237,11 @@ export default function App() {
     ])
     try {
       const data = await api.chat(space, text, source)
+      // Compare mode: ask the same question again, the "normal memory" way.
+      const compared = compare && data.question ? await api.compare(space, data.question) : null
       patchMessage(space, reply, {
         pending: false, results: data.results, answer: data.answer, notUnderstood: data.not_understood,
+        compare: compared,
       })
       for (const result of data.results) await play(result)
       return true
@@ -534,6 +539,8 @@ export default function App() {
             instant={reduced}
             onTyped={markTyped}
             onShowMemory={() => setTab('memory')}
+            compare={compare}
+            onToggleCompare={() => setCompare((on) => !on)}
             top={demo && space === 'demo' && (
               <div className="border-b border-white/10 p-3">
                 <DemoBar demo={demo} busy={busy} onNext={nextDemoFact} onExit={exitDemo} />
@@ -553,6 +560,14 @@ export default function App() {
             toolbar={<MemoryToolbar space={space} empty={topics.length === 0}
               onDownload={downloadMyMemory} onClear={clearMemory} />}
           />
+        </div>
+
+        <div id="results" className="scroll-mt-6">
+          <div className="mb-4 mt-14 flex flex-wrap items-baseline gap-x-3">
+            <h2 className="text-3xl font-bold">📊 Proof: does it really work?</h2>
+            <span className="text-white/45">a normal memory vs MemoryMesh, on the same stories</span>
+          </div>
+          <Results />
         </div>
 
         <div id="how-it-works" className="scroll-mt-6">

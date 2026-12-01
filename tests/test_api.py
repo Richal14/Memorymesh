@@ -518,3 +518,36 @@ def test_timeline_range(client):
 
 def test_time_travel_rejects_bad_dates(client):
     assert client.get("/topics?as_of=not-a-date").status_code == 422
+
+
+# --- Compare mode and the benchmark (Phase D) ------------------------------------------------
+
+def test_compare_shows_where_a_naive_memory_goes_wrong(client):
+    chat(client, "I live in Pune since 2025")
+    chat(client, "Richal lives in Mumbai", source="unknown")      # a rumour, told last
+    reply = client.post("/compare", json={"question": "Where do I live?"}).json()
+    assert reply["memorymesh"]["answer"] == "Richal lives in Pune."
+    assert reply["naive"]["answer"] == "Richal lives in Mumbai."
+    assert reply["naive"]["based_on_text"] == "Based on: the last thing it was told (an unknown source)"
+    assert reply["same"] is False
+
+
+def test_compare_agrees_on_an_ordinary_update(client):
+    chat(client, "I live in Delhi since 2024. I moved to Pune in March 2026.")
+    reply = client.post("/compare", json={"question": "Where do I live?"}).json()
+    assert reply["naive"]["answer"] == "Richal lives in Pune."
+    assert reply["same"] is True
+
+
+def test_compare_is_private(client):
+    chat(client, "I live in Pune", headers=ALICE)
+    reply = client.post("/compare", json={"question": "Where do I live?"}, headers=BOB).json()
+    assert reply["naive"]["answer"] == "I don't know."
+
+
+def test_benchmark_endpoint_runs_for_real(client):
+    data = client.get("/benchmark").json()
+    assert data["scenarios"] >= 60
+    assert data["overall"]["memorymesh"] > data["overall"]["naive"]
+    assert {c["key"] for c in data["categories"]} >= {"replace", "dependency", "temporal"}
+    assert len(data["results"]) == data["scenarios"]
