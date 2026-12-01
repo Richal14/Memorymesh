@@ -7,7 +7,7 @@
 // (see the "stages" explained at the top of TopicCard.jsx).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'framer-motion'
-import { api, loadEverything } from './lib/api'
+import { api, downloadMemory, loadEverything } from './lib/api'
 import { neonFor, topicKey } from './lib/look'
 import Background from './components/Background'
 import Hero from './components/Hero'
@@ -22,6 +22,7 @@ import FlyingFact from './components/FlyingFact'
 import StoryBar from './components/StoryBar'
 import StorySummary from './components/StorySummary'
 import HowItWorks from './components/HowItWorks'
+import MemoryToolbar from './components/MemoryToolbar'
 
 const EMPTY_STATS = { remembered: 0, updated: 0, ignored: 0, decisions: 0, topics: 0 }
 const CAPTION_MS = 2600 // how long Story mode shows a caption before the fact arrives
@@ -44,11 +45,15 @@ const afterPaint = () => Promise.race([
   sleep(150),
 ])
 
-function SectionTitle({ children, sub }) {
+// A section heading, with optional buttons on the right (`action`).
+function SectionTitle({ children, sub, action }) {
   return (
-    <div className="mb-4 mt-14 flex flex-wrap items-baseline gap-x-3">
-      <h2 className="text-3xl font-bold">{children}</h2>
-      {sub && <span className="text-white/45">{sub}</span>}
+    <div className="mb-4 mt-14 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h2 className="text-3xl font-bold">{children}</h2>
+        {sub && <span className="text-white/45">{sub}</span>}
+      </div>
+      {action}
     </div>
   )
 }
@@ -367,12 +372,23 @@ export default function App() {
     setDemo({ step: 12, total: 12, done: true, nextFact: null })
   }
 
-  async function eraseMemory() {
-    if (!window.confirm('Erase every memory shown on this page? This cannot be undone.')) return
+  // "Clear": erase this browser's memory (only this space). Asks first.
+  async function clearMemory() {
+    const what = space === 'demo' ? 'the demo memory' : 'everything you told MemoryMesh on this browser'
+    if (!window.confirm(`Clear ${what}? This can't be undone. Tip: press "Download" first to keep a copy.`)) return
     try {
       await api.reset(space)
       setEvent(null)
       show(await loadEverything(space))
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  // "Download": save this memory as a .json file.
+  async function downloadMyMemory() {
+    try {
+      await downloadMemory(space)
     } catch (e) {
       setError(e.message)
     }
@@ -409,7 +425,13 @@ export default function App() {
           <EventBanner event={event} error={error} />
         </div>
 
-        <SectionTitle sub={space === 'demo' ? 'demo memory' : 'newest first'}>Your memory</SectionTitle>
+        <SectionTitle
+          sub={space === 'demo' ? 'demo memory' : 'newest first'}
+          action={<MemoryToolbar space={space} empty={topics.length === 0}
+            onDownload={downloadMyMemory} onClear={clearMemory} />}
+        >
+          Your memory
+        </SectionTitle>
         {topics.length === 0 ? (
           <div className="glass rounded-[1.75rem] p-8 text-center text-white/45">
             Nothing remembered yet. Type a fact above or click one of the examples.
@@ -439,12 +461,8 @@ export default function App() {
 
         <footer className={`mt-16 flex flex-wrap items-center justify-between gap-3 text-sm text-white/40 ${story ? 'pb-56' : ''}`}>
           <span>MemoryMesh · SNH'26 · works offline, AI optional</span>
-          <span className="flex gap-4">
-            <a className="hover:text-white/70" href="/api/docs" target="_blank" rel="noreferrer">API docs</a>
-            <button className="hover:text-neon-red" onClick={eraseMemory}>
-              Erase {space === 'demo' ? 'demo' : 'my'} memory
-            </button>
-          </span>
+          <span>🔒 Your memory is private to this browser: anonymous ID, no sign-up.</span>
+          <a className="hover:text-white/70" href="/api/docs" target="_blank" rel="noreferrer">API docs</a>
         </footer>
       </main>
 

@@ -3,11 +3,37 @@
 
 const OFFLINE = "Can't reach the MemoryMesh backend. Start everything with: python dev.py"
 
+// ---------------------------------------------------------------------------
+// Private memory: this browser makes up a random ID once and keeps it.
+// The backend keeps a separate memory for each ID. No sign-up, no name, no email.
+// ---------------------------------------------------------------------------
+const VISITOR_KEY = 'mm-visitor'
+let fallbackId = null // used only if the browser blocks storage (e.g. strict private mode)
+
+function makeId() {
+  if (window.crypto?.randomUUID) return window.crypto.randomUUID()
+  return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+}
+
+export function visitorId() {
+  try {
+    let id = localStorage.getItem(VISITOR_KEY)
+    if (!id || !/^[A-Za-z0-9-]{8,64}$/.test(id)) {
+      id = makeId()
+      localStorage.setItem(VISITOR_KEY, id)
+    }
+    return id
+  } catch {
+    fallbackId = fallbackId || makeId() // memory lasts until the page is closed
+    return fallbackId
+  }
+}
+
 async function request(path, options = {}) {
   let response
   try {
     response = await fetch('/api' + path, {
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Visitor-Id': visitorId() },
       ...options,
     })
   } catch {
@@ -35,6 +61,20 @@ export const api = {
   demoStatus: () => request('/demo'), // what comes next (changes nothing)
   demoNext: () => post('/demo/next'),
   reset: (space) => post(`/reset?space=${space}`),
+  export: (space) => request(`/export?space=${space}`),
+}
+
+// "Download my memory": fetch everything and save it as a .json file.
+export async function downloadMemory(space) {
+  const data = await api.export(space)
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = `memorymesh-${space === 'demo' ? 'demo-' : ''}${new Date().toISOString().slice(0, 10)}.json`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(link.href)
 }
 
 // Load everything the page shows, all at once.

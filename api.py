@@ -14,7 +14,8 @@ Endpoints
     POST /demo/next   add the next demo fact (one at a time)
     GET  /reviews     facts that need a review (a dependency changed)
     POST /reviews/{id}/resolve   mark one as checked
-    POST /reset       erase all memories in one space
+    GET  /export      download everything in your memory as JSON
+    POST /reset       erase YOUR memories in one space
 
 "Spaces": every endpoint works on the "main" memory by default. Add
 ?space=demo to look at the demo memory instead. /demo/next always writes to
@@ -23,12 +24,14 @@ the demo space, so playing the demo never touches your real memories.
 The Streamlit app (app.py) still works on its own; this is a second way in.
 """
 
+import re
 import threading
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -42,6 +45,24 @@ Who = Literal["me", "colleague", "website", "unknown"]
 
 # A "space" query parameter shared by most endpoints.
 SPACE_QUERY = Query("main", description="Which memory to use: your own ('main') or the demo's.")
+
+# Private memories: the browser makes up a random ID once and sends it with
+# every request. No sign-up, no names, no emails. Letters, digits and "-" only.
+VISITOR_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
+
+
+def visitor_id(x_visitor_id: str | None = Header(
+        None, description="Your anonymous browser ID (8-64 letters, digits or '-'). "
+                          "Leave it out to use the shared local memory.")) -> str:
+    """Whose private memory this request uses."""
+    if x_visitor_id is None:
+        return db.LOCAL_OWNER
+    if not VISITOR_ID.fullmatch(x_visitor_id):
+        raise HTTPException(status_code=400, detail="That visitor ID doesn't look right.")
+    return x_visitor_id
+
+
+VISITOR = Depends(visitor_id)
 
 
 # ---------------------------------------------------------------------------
@@ -228,13 +249,30 @@ def create_app(db_path: str | None = None) -> FastAPI:
             connections[space] = db.connect(paths[space])
         return connections[space]
 
+    @contextmanager
+    def memory(space: str, visitor: str):
+        """Use ONE visitor's private memory in one space, safely.
+
+        Takes the lock (one request at a time per database) and points the
+        shared connection at this visitor's rows; db.py filters every query
+        by `conn.owner`, so nobody can see anyone else's memories.
+        """
+        with lock:
+            connection = conn(space)
+            connection.owner = visitor
+            try:
+                yield connection
+            finally:
+                connection.owner = db.LOCAL_OWNER
+
     def llm_allowed(requested: bool | None) -> bool:
         """AI helps only when a key is set and the request didn't switch it off."""
         return config.llm_configured() and requested is not False
 
     app = FastAPI(
         title="MemoryMesh API",
-        description="Conflict-aware long-term memory. Works fully offline; an AI key is optional.",
+        description="Conflict-aware long-term memory. Works fully offline; an AI key is optional. "
+                    "Send an X-Visitor-Id header to get your own private memory.",
         version="1.0.0",
     )
     # Let a web page running on this computer (any port) call the API.
@@ -247,7 +285,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     )
 
     @app.post("/facts", response_model=FactResult, status_code=201)
-    def add_fact(fact_in: FactIn, space: Space = SPACE_QUERY):
+    def add_fact(fact_in: FactIn, space: Space = SPACE_QUERY, visitor: str = VISITOR):
         """Tell MemoryMesh something. Returns the decision and the topic's new story."""
         use_llm = llm_allowed(fact_in.use_llm)
         try:
@@ -259,41 +297,41 @@ def create_app(db_path: str | None = None) -> FastAPI:
             )
         except ValueError as error:  # ParseError is a kind of ValueError
             raise HTTPException(status_code=422, detail=str(error)) from error
-        with lock:
-            return service.remember(conn(space), fact, use_llm)
+        with memory(space, visitor) as c:
+            return service.remember(c, fact, use_llm)
 
     @app.get("/topics", response_model=list[TopicOut])
-    def topics(space: Space = SPACE_QUERY):
+    def topics(space: Space = SPACE_QUERY, visitor: str = VISITOR):
         """Every topic as a short story, most recently changed first."""
-        with lock:
-            return service.all_topics(conn(space))
+        with memory(space, visitor) as c:
+            return service.all_topics(c)
 
     @app.post("/ask", response_model=AskOut)
-    def ask_memory(ask_in: AskIn, space: Space = SPACE_QUERY):
+    def ask_memory(ask_in: AskIn, space: Space = SPACE_QUERY, visitor: str = VISITOR):
         """Ask a question in plain English."""
-        with lock:
-            return service.ask_question(conn(space), ask_in.question, ask_in.name,
+        with memory(space, visitor) as c:
+            return service.ask_question(c, ask_in.question, ask_in.name,
                                         llm_allowed(ask_in.use_llm))
 
     @app.get("/stats", response_model=StatsOut)
-    def stats(space: Space = SPACE_QUERY):
+    def stats(space: Space = SPACE_QUERY, visitor: str = VISITOR):
         """The headline numbers."""
-        with lock:
-            return service.stats(conn(space))
+        with memory(space, visitor) as c:
+            return service.stats(c)
 
     @app.get("/graph", response_model=GraphOut)
-    def graph(space: Space = SPACE_QUERY):
+    def graph(space: Space = SPACE_QUERY, visitor: str = VISITOR):
         """Memories as nodes and decisions as links (for d3, vis.js, etc.)."""
-        with lock:
-            return service.graph(conn(space))
+        with memory(space, visitor) as c:
+            return service.graph(c)
 
-    def demo_step() -> int:
-        """How many demo facts have been added so far.
+    def demo_step(demo_conn) -> int:
+        """How many demo facts this visitor has added so far.
 
-        Worked out from how many memories the demo space holds, so it survives
-        a server restart and needs no extra state.
+        Worked out from how many memories their demo space holds, so it
+        survives a server restart and needs no extra state.
         """
-        return min(len(db.list_memories(conn("demo"))), len(DEMO_FACTS))
+        return min(len(db.list_memories(demo_conn)), len(DEMO_FACTS))
 
     def preview(step: int) -> dict:
         """The upcoming fact and its story caption, or None at the end."""
@@ -302,24 +340,24 @@ def create_app(db_path: str | None = None) -> FastAPI:
         return {"next_fact": DEMO_FACTS[step].text, "next_caption": DEMO_CAPTIONS[step]}
 
     @app.get("/demo", response_model=DemoOut)
-    def demo_status():
+    def demo_status(visitor: str = VISITOR):
         """Where the demo is, and what comes next. Changes nothing."""
-        with lock:
-            step = demo_step()
+        with memory("demo", visitor) as c:
+            step = demo_step(c)
         total = len(DEMO_FACTS)
         return DemoOut(step=step, total=total, done=step >= total, **preview(step))
 
     @app.post("/demo/next", response_model=DemoOut)
-    def demo_next():
+    def demo_next(visitor: str = VISITOR):
         """Add the next demo fact to the demo space. Call /reset?space=demo to start over."""
         total = len(DEMO_FACTS)
-        with lock:
-            step = demo_step()
+        with memory("demo", visitor) as c:
+            step = demo_step(c)
             if step >= total:
                 return DemoOut(step=total, total=total, done=True)
             fact = DEMO_FACTS[step]
             # The demo always uses the rules, so it plays the same way every time.
-            result = service.remember(conn("demo"), fact, use_llm=False)
+            result = service.remember(c, fact, use_llm=False)
         caption = DEMO_CAPTIONS[step]
         step += 1
         return DemoOut(
@@ -334,29 +372,36 @@ def create_app(db_path: str | None = None) -> FastAPI:
         )
 
     @app.get("/reviews", response_model=list[ReviewOut])
-    def reviews(space: Space = SPACE_QUERY):
+    def reviews(space: Space = SPACE_QUERY, visitor: str = VISITOR):
         """Facts that need a review because something they rely on changed."""
-        with lock:
-            return service.open_reviews(conn(space))
+        with memory(space, visitor) as c:
+            return service.open_reviews(c)
 
     @app.post("/reviews/{review_id}/resolve")
-    def resolve_review(review_id: int, space: Space = SPACE_QUERY):
+    def resolve_review(review_id: int, space: Space = SPACE_QUERY, visitor: str = VISITOR):
         """Mark a review as done ("I checked it, it's fine"). Kept in history, not deleted."""
-        with lock:
-            space_conn = conn(space)
-            with space_conn:
-                done = db.resolve_review(space_conn, review_id, engine_now(), "checked by the user")
+        with memory(space, visitor) as c:
+            with c:
+                done = db.resolve_review(c, review_id, engine_now(), "checked by the user")
         if not done:
             raise HTTPException(status_code=404, detail="That review doesn't exist or is already done.")
         return {"resolved": True}
 
+    @app.get("/export")
+    def export(space: Space = SPACE_QUERY, visitor: str = VISITOR):
+        """Everything in your memory, as one JSON file ("Download my memory")."""
+        with memory(space, visitor) as c:
+            return service.export(c)
+
     @app.post("/reset", response_model=ResetOut)
-    def reset(space: Space = SPACE_QUERY):
-        """Erase every memory in one space (main by default). Cannot be undone."""
-        with lock:
-            space_conn = conn(space)
-            erased = len(db.list_memories(space_conn))
-            db.clear_all(space_conn)
+    def reset(space: Space = SPACE_QUERY, visitor: str = VISITOR):
+        """Erase YOUR memories in one space (main by default). Cannot be undone.
+
+        Other visitors' memories are not touched.
+        """
+        with memory(space, visitor) as c:
+            erased = len(db.list_memories(c))
+            db.clear_all(c)
         return ResetOut(space=space, erased=erased)
 
     return app

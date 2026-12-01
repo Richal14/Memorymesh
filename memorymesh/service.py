@@ -10,7 +10,7 @@ import os
 from dataclasses import replace
 
 from memorymesh import ask, db, dependencies, phrasing
-from memorymesh.engine import add_fact
+from memorymesh.engine import add_fact, now_iso
 from memorymesh.models import ACTIVE, REJECT, REJECTED, SUPERSEDED, Fact, Memory
 from memorymesh.parser import Parsed, ParseError, parse_sentence, parse_with_llm
 
@@ -317,3 +317,24 @@ def open_reviews(conn) -> list[dict]:
         for review in db.list_reviews(conn, open_only=True)
         if review.memory_id in by_id
     ]
+
+
+def export(conn) -> dict:
+    """Everything in one memory, for "Download my memory".
+
+    Readable first (summary + topic stories), then every raw record, so the
+    file is useful to a person AND complete. History is included: replaced
+    and ignored facts, every decision and its reason.
+    """
+    topics = all_topics(conn)
+    return {
+        "app": "MemoryMesh",
+        "format_version": 1,
+        "exported_at": now_iso(),
+        "summary": stats(conn),
+        "stories": [{"title": t["title"], "story": t["story"]} for t in topics],
+        "memories": [memory_dict(m) for m in reversed(db.list_memories(conn))],
+        "decisions": [vars(c) for c in reversed(db.list_conflicts(conn))],
+        "dependencies": [vars(d) for d in db.list_dependencies(conn)],
+        "reviews": [vars(r) for r in reversed(db.list_reviews(conn))],
+    }

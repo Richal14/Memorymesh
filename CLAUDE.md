@@ -66,7 +66,8 @@ web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend 
   src/lib/look.js       Neon colours + plain-English captions
 api.py                  FastAPI backend: create_app(db_path) + module-level `app`.
                         POST /facts, GET /topics, POST /ask, GET /stats, GET /graph,
-                        GET /demo, POST /demo/next, POST /reset; ?space=main|demo
+                        GET /demo, POST /demo/next, GET /reviews, GET /export,
+                        POST /reset; ?space=main|demo; X-Visitor-Id header
 app.py                  Streamlit UI (kept as a backup front end; works on its own).
                         One column, no tabs/sidebar: numbers, ▶ demo,
                         1. Tell me something, result card, 2. Your memories (topic
@@ -113,10 +114,32 @@ tests/
                         demo stepping, reset, AI fallback, dependencies, reviews
   test_dependencies.py  Links, warnings, resolving, one open review per fact
   test_temporal.py      Question periods and "believed on" for any day
+  test_visitors.py      Private memories: isolation, clear, ids, upgrading old databases
 pytest.ini              Lets tests import memorymesh from the project root
 .claude/launch.json     Starts the app for Claude's browser preview (port 8501)
 screenshots/            Screenshots of the app (for README / pitch)
 ```
+
+### Private memory per visitor (`db.py` owner column)
+
+- Every table has `owner`. `db.Connection` (a `sqlite3.Connection` subclass) carries
+  `conn.owner`; EVERY query in `db.py` filters/inserts by it. Default owner is
+  `db.LOCAL_OWNER` = "local" (Streamlit, tests, curl without a header).
+- Old databases are upgraded in `connect()`: missing `owner` columns are added with
+  default "local", so existing memories stay yours. Owner indexes are created after.
+- API: the `X-Visitor-Id` header (8–64 letters/digits/"-", else 400) → `visitor_id()`
+  dependency `VISITOR`. `memory(space, visitor)` takes the lock, sets `conn.owner`,
+  and resets it to "local" afterwards. The demo space is per visitor too.
+- By-id updates (`close_memory`, `resolve_review`, `get_memory`) also check owner, so
+  guessing another visitor's id does nothing.
+- `clear_all()` deletes only this owner's rows; id counters reset only when the whole
+  database is empty.
+- Frontend: `lib/api.js` `visitorId()` makes a random ID once (localStorage
+  `mm-visitor`, in-memory fallback) and sends it on every request.
+  `MemoryToolbar` shows "🔒 Private to this browser", ⬇ Download (`GET /export`,
+  saved as `memorymesh-YYYY-MM-DD.json`, no visitor ID inside) and 🗑 Clear (confirms).
+- Tests that open two connections to one FILE must commit writes (`with conn:`),
+  or the second connection gets "database is locked". The API shares one connection.
 
 ### Dependencies (`dependencies.py`, step 5 of `engine.add_fact`)
 
@@ -266,6 +289,7 @@ What each decision does to storage (`engine.py`):
 
 ## Data model (SQLite)
 
+- Every table also has `owner` (the visitor; "local" by default).
 - `memories`: `id`, `subject`, `attribute`, `value`, `text`, `context`, `source`,
   `confidence`, `valid_from`, `valid_to`, `created_at`, `status`
   (`active` / `superseded` / `rejected`)

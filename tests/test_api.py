@@ -333,3 +333,83 @@ def test_ask_uses_time_and_context(client):
     ask_ = lambda q: client.post("/ask", json={"question": q}).json()["answer"]  # noqa: E731
     assert ask_("Where did I live in 2025?") == "In 2025: Richal lived in Delhi."
     assert ask_("What do I drink at work?") == "Richal drinks coffee at work."
+
+
+# --- Private memory per visitor (Phase B) --------------------------------------------------
+
+ALICE = {"X-Visitor-Id": "alice-1234-abcd"}
+BOB = {"X-Visitor-Id": "bob-5678-efgh"}
+
+
+def post_as(client, headers, sentence, source="me"):
+    """POST /facts as one visitor."""
+    response = client.post("/facts", json={"sentence": sentence, "source": source},
+                           headers=headers)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_visitors_have_private_memories(client):
+    post_as(client, ALICE, "I live in Delhi since 2024")
+    post_as(client, BOB, "I live in Mumbai since 2024")
+
+    alice_topics = client.get("/topics", headers=ALICE).json()
+    assert [t["current"] for t in alice_topics] == [["Delhi"]]
+    assert client.get("/stats", headers=BOB).json()["remembered"] == 1
+    # No header = the shared local memory, which is still empty.
+    assert client.get("/topics").json() == []
+
+
+def test_one_visitors_update_never_touches_another(client):
+    post_as(client, ALICE, "I live in Delhi since 2024")
+    post_as(client, BOB, "I live in Delhi since 2024")
+    update = post_as(client, ALICE, "I moved to Pune")
+    assert update["decision"]["action"] == "REPLACE"
+    answer = client.post("/ask", json={"question": "Where do I live?"}, headers=BOB).json()
+    assert answer["answer"] == "Richal lives in Delhi."
+
+
+def test_clear_only_erases_your_memory(client):
+    post_as(client, ALICE, "I live in Delhi")
+    post_as(client, BOB, "I live in Goa")
+    assert client.post("/reset", headers=ALICE).json() == {"space": "main", "erased": 1}
+    assert client.get("/stats", headers=ALICE).json()["remembered"] == 0
+    assert client.get("/stats", headers=BOB).json()["remembered"] == 1
+
+
+def test_story_mode_is_private_too(client):
+    client.post("/demo/next", headers=ALICE)
+    client.post("/demo/next", headers=ALICE)
+    assert client.get("/demo", headers=ALICE).json()["step"] == 2
+    assert client.get("/demo", headers=BOB).json()["step"] == 0   # Bob starts at the beginning
+
+
+def test_reviews_cannot_be_closed_by_someone_else(client):
+    post_as(client, ALICE, "Server A runs Python 3.11 since 2025")
+    post_as(client, ALICE, "Library X needs Python 3.11 on Server A")
+    post_as(client, ALICE, "Server A migrated to Python 3.12")
+    [review] = client.get("/reviews", headers=ALICE).json()
+    assert client.post(f"/reviews/{review['id']}/resolve", headers=BOB).status_code == 404
+    assert client.get("/reviews", headers=ALICE).json() == [review]
+
+
+@pytest.mark.parametrize("bad", ["short", "has spaces in it", "x" * 65, "semi;colon-1234"])
+def test_bad_visitor_id_is_refused(client, bad):
+    response = client.get("/stats", headers={"X-Visitor-Id": bad})
+    assert response.status_code == 400
+
+
+def test_download_my_memory(client):
+    post_as(client, ALICE, "I live in Delhi since 2024")
+    post_as(client, ALICE, "I moved to Pune")
+    post_as(client, ALICE, "Richal lives in Chennai", source="unknown")
+    data = client.get("/export", headers=ALICE).json()
+
+    assert data["app"] == "MemoryMesh" and data["format_version"] == 1
+    assert data["summary"] == {"remembered": 1, "updated": 1, "ignored": 1,
+                               "decisions": 2, "topics": 1}
+    assert data["stories"][0]["title"] == "Where Richal lives"
+    assert [m["value"] for m in data["memories"]] == ["Delhi", "Pune", "Chennai"]  # history kept
+    assert [d["decision"] for d in data["decisions"]] == ["REPLACE", "REJECT"]
+    assert "alice" not in str(data)                       # the visitor ID isn't in the file
+    assert client.get("/export", headers=BOB).json()["memories"] == []
