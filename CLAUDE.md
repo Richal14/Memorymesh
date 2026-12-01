@@ -54,7 +54,12 @@ an optional upgrade:
 ```
 dev.py                  ONE command for everything: `python dev.py` starts the API
                         (port 8765) + the React frontend (5173), npm-installs on first
-                        run, stops both on Ctrl+C (taskkill /T on Windows)
+                        run, stops both on Ctrl+C (taskkill /T on Windows). Pre-flight:
+                        packages, free ports; prints "MemoryMesh is READY" only when
+                        both answer; `--open` opens the browser
+demo_check.py           Pre-flight for presenting: plays the whole demo on a throwaway
+                        DB via TestClient, prints [OK  ]/[FAIL] (ASCII) + a checklist
+DEMO.md                 The 3-minute demo script, checklist and "if it goes wrong" table
 web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend (the
                         main UI). Talks to the API through Vite's /api proxy
   src/App.jsx           Layout (hero → split screen → How it works) + play(): the
@@ -206,6 +211,27 @@ benchmark_results.json  Benchmark scores the test compares against
   proof"): two big numbers, bar pairs per category, all stories expandable.
   Bars animate from ONE `useInView` on the chart: a 0-width bar can't be "seen"
   by itself, so per-bar `whileInView` left some bars empty.
+
+### Bulletproof demo (Phase E)
+
+- Demo = 15 facts (`demo.py`); the last three are Server A / Library X, so Story mode
+  ends on a dependency warning. Summary counts "knock-on warning(s)".
+- `POST /demo/load` (`service.load_demo`): "↺ Reset to demo" in `MemoryToolbar`
+  replaces ONLY this visitor's main memory with the full demo story (rules only).
+- Pins: exact versions in `requirements.txt` and `web/package.json` (no `^`).
+- `api.withRetry()`: the page retries while the backend starts ("⏳ Starting up…")
+  instead of showing "Can't reach backend". 5xx counts as "not up yet" too.
+- Rehearsals (3 full runs: desktop, Reset/typing/second start, phone + Motion off).
+  Findings fixed:
+  1. Page opened before the API was up → stuck error. Fixed with `withRetry`.
+  2. Summary covered the last fact's warning after ~1 s → `LAST_FACT_MS` (4 s) wait.
+  3. Stats "Ignored 3" vs summary "2 ignored + 1 duplicate" → hint says "incl. repeats".
+  4. Cyan "both true" link dangled in narrow cards on wide screens (2 card columns):
+     the Now row now uses a container query (`@container` + `@sm:`), not `sm:`.
+  5. Phone: after a reply the chat panel's header vanished and a gap appeared under
+     the input. `sr-only` copies (position:absolute) escaped the scrolling log and the
+     browser scrolled the `overflow-hidden` panel. Log is now `relative`.
+- Starting `dev.py` twice prints a friendly "Port 8765 is already in use" and exits.
 
 ### Dependencies (`dependencies.py`, step 5 of `engine.add_fact`)
 
@@ -378,6 +404,8 @@ placeholders in SQL, never string formatting.
 .\.venv\Scripts\Activate.ps1                 # activate the virtual environment
 python -m pip install -r requirements.txt    # install dependencies
 python dev.py                                # start EVERYTHING; open http://localhost:5173
+python dev.py --open                         # same, and open the browser when READY
+python demo_check.py                         # pre-flight check before presenting
 uvicorn api:app --reload                     # API only; try it at http://127.0.0.1:8000/docs
 streamlit run app.py                         # start the (backup) app at http://localhost:8501
 python -m pytest                             # run all tests

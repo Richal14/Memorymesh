@@ -63,6 +63,7 @@ def test_demo_cards_use_plain_english_and_right_colours():
         "green", "blue",              # new, kept both
         "green", "red",               # new, ignored (weaker source)
         "green", "blue", "grey",      # new, kept both, already known
+        "green", "green", "green",    # server, library, server upgraded
     ]
     assert cards[1].title == "Updated: Richal now lives in Pune."
     assert cards[1].detail == "“Delhi” is moved to history."
@@ -99,9 +100,10 @@ def test_graph_has_a_box_per_memory_and_arrow_per_decision():
     conn = db.connect(":memory:")
     for f in DEMO_FACTS:
         add_fact(conn, f)
-    dot = phrasing.graph_dot(db.list_memories(conn), db.list_conflicts(conn))
+    decisions = db.list_conflicts(conn)
+    dot = phrasing.graph_dot(db.list_memories(conn), decisions)
     conn.close()
     assert dot.startswith("digraph")
     assert dot.count("fillcolor") == len(DEMO_FACTS)
-    assert dot.count("->") == 7
+    assert dot.count("->") == len(decisions) == 8
     assert '"Where Richal lives"' in dot

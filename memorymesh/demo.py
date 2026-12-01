@@ -1,4 +1,4 @@
-"""A short demo story that triggers every decision type.
+"""A short demo story that triggers every decision type, plus a dependency warning.
 
 Loaded by the "Load demo facts" button in the app. The order matters: each
 fact is compared against the ones added before it. tests/test_demo.py checks
@@ -41,6 +41,16 @@ DEMO_FACTS = [
          valid_from="2025-06-01"),                                   # COEXIST
     Fact("Richal", "likes", "Cricket!", text="Cricket is my favourite",
          valid_from="2026-01-01"),                                   # REJECT (duplicate)
+
+    # A knock-on effect: a library relies on the server's Python version, so
+    # upgrading the server flags the library "needs review" (dependency warning).
+    Fact("Server A", "runs", "Python 3.11", text="Server A runs Python 3.11",
+         valid_from="2025-01-01"),                                   # ADD
+    Fact("Library X", "requires", "Python 3.11", text="Library X needs Python 3.11 on Server A",
+         valid_from="2025-02-01",
+         depends_on=("Server A", "runs", "Python 3.11")),            # ADD (+ dependency)
+    Fact("Server A", "runs", "Python 3.12", text="Server A migrated to Python 3.12",
+         valid_from="2026-06-01"),                                   # REPLACE + ⚠️ warning
 ]
 
 # A short caption for each demo fact, shown BEFORE it arrives in Story mode,
@@ -58,4 +68,7 @@ DEMO_CAPTIONS = [
     "Richal loves cricket…",
     "…and chess too. Hobbies can stack up.",
     "Cricket again! New fact, or something it already knows?",
+    "Now some tech: Server A runs Python 3.11…",
+    "Library X only works with Python 3.11 on Server A…",
+    "Server A gets upgraded… watch what happens to Library X!",
 ]

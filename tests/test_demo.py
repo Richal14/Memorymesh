@@ -15,6 +15,7 @@ EXPECTED = [
     ADD, COEXIST,             # drinks: home vs work
     ADD, REJECT,              # diet: weak guess
     ADD, COEXIST, REJECT,     # likes: cricket, chess, duplicate
+    ADD, ADD, REPLACE,        # runs / requires: server upgrade breaks a dependency
 ]
 
 
@@ -23,6 +24,15 @@ def test_demo_produces_expected_decisions():
     actions = [add_fact(conn, fact).decision.action for fact in DEMO_FACTS]
     conn.close()
     assert actions == EXPECTED
+
+
+def test_demo_ends_with_a_dependency_warning():
+    conn = db.connect(":memory:")
+    results = [add_fact(conn, fact) for fact in DEMO_FACTS]
+    conn.close()
+    assert [w.message for w in results[-1].warnings] == [
+        "⚠️ Library X may break on Server A after the upgrade to Python 3.12 (it needs Python 3.11)."
+    ]
 
 
 def test_every_demo_fact_has_a_story_caption():

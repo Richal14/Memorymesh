@@ -1,8 +1,9 @@
 """Start MemoryMesh (backend + frontend) with one command.
 
-    python dev.py
+    python dev.py            (add --open to open the browser when it's ready)
 
-It starts:
+It first checks the usual demo-day problems (packages missing, port already
+in use) and explains them in plain words. Then it starts:
   * the FastAPI backend   (api.py)  on http://127.0.0.1:8765
   * the React frontend    (web/)    on http://localhost:5173  <- open this one
 and stops both when you press Ctrl+C.
@@ -13,9 +14,13 @@ Change the ports with MEMORYMESH_API_PORT / MEMORYMESH_WEB_PORT if needed.
 
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
+import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -56,19 +61,61 @@ def stop(process: subprocess.Popen) -> None:
             process.kill()
 
 
+def check_python_packages(python: str) -> None:
+    """Stop with a clear message if the backend's packages aren't installed."""
+    result = subprocess.run([python, "-c", "import fastapi, uvicorn, dotenv"],
+                            cwd=ROOT, capture_output=True)
+    if result.returncode != 0:
+        sys.exit("The Python packages aren't installed yet. Run this once, then try again:\n"
+                 f'  "{python}" -m pip install -r requirements.txt')
+
+
+def port_is_free(port: int) -> bool:
+    """True if nothing is listening on this port yet."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def wait_until_up(url: str, process: subprocess.Popen, seconds: int) -> bool:
+    """Wait until `url` answers (True), or the process dies / time runs out (False)."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if process.poll() is not None:
+            return False  # it crashed; its own error message is already on screen
+        try:
+            with urllib.request.urlopen(url, timeout=2):
+                return True
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.5)
+    print(f"Timed out waiting for {url}")
+    return False
+
+
 def main() -> None:
-    """Install if needed, start both servers, and wait until Ctrl+C."""
+    """Check, install if needed, start both servers, and wait until Ctrl+C."""
     npm = find_npm()
+    python = find_python()
     env = os.environ.copy()
     env["MEMORYMESH_API_PORT"] = API_PORT  # vite.config.js reads this to reach the API
     env["PATH"] = str(Path(npm).parent) + os.pathsep + env.get("PATH", "")  # so npm finds node
+
+    # Pre-flight checks: catch the usual demo-day problems BEFORE starting anything.
+    check_python_packages(python)
+    for port, what in ((API_PORT, "MEMORYMESH_API_PORT"), (WEB_PORT, "MEMORYMESH_WEB_PORT")):
+        if not port_is_free(int(port)):
+            sys.exit(f"Port {port} is already in use. Is MemoryMesh already running in another window?\n"
+                     f"Close it, or pick another port, e.g.  $env:{what}='{int(port) + 1}'")
 
     if not (WEB / "node_modules").exists():
         print("Installing frontend packages (first run only)...")
         subprocess.run([npm, "install", "--no-fund", "--no-audit"], cwd=WEB, env=env, check=True)
 
     backend = subprocess.Popen(
-        [find_python(), "-m", "uvicorn", "api:app", "--host", "127.0.0.1", "--port", API_PORT],
+        [python, "-m", "uvicorn", "api:app", "--host", "127.0.0.1", "--port", API_PORT],
         cwd=ROOT, env=env,
     )
     frontend = subprocess.Popen(
@@ -77,14 +124,22 @@ def main() -> None:
     )
 
     try:
+        # Only say "ready" once both servers really answer.
+        api_ok = wait_until_up(f"http://127.0.0.1:{API_PORT}/stats", backend, seconds=30)
+        web_ok = wait_until_up(f"http://localhost:{WEB_PORT}/", frontend, seconds=60)
+        if not (api_ok and web_ok):
+            print("MemoryMesh could not start (see the messages above).")
+            return
         # Plain ASCII only: some Windows consoles can't print emoji.
         print(
-            "\n  MemoryMesh is starting\n"
+            "\n  MemoryMesh is READY\n"
             f"     App:      http://localhost:{WEB_PORT}\n"
             f"     API docs: http://127.0.0.1:{API_PORT}/docs\n"
             "     Press Ctrl+C to stop both.\n",
             flush=True,
         )
+        if "--open" in sys.argv:
+            webbrowser.open(f"http://localhost:{WEB_PORT}")
         # Keep running until one of them stops (or Ctrl+C).
         while backend.poll() is None and frontend.poll() is None:
             time.sleep(0.5)

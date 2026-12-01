@@ -45,7 +45,8 @@ def test_based_on_line(conn):
 
 def test_overview_when_no_topic_named(conn):
     reply = ask.answer(conn, "Tell me about Server A", name="Richal")
-    assert reply.text == "Server A's python version is 3.12."
+    # The demo story also mentions Server A (its last chapter upgrades it).
+    assert reply.text == "Server A runs Python 3.12. Server A's python version is 3.12."
 
 
 def test_unknown_subject(conn):

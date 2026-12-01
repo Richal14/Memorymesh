@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from memorymesh.demo import DEMO_FACTS
+
 APP_PATH = str(Path(__file__).parent.parent / "app.py")
 
 
@@ -112,10 +114,10 @@ def test_demo_one_fact_at_a_time_then_exit(app):
     assert "New: Richal lives in Delhi." in page_html(app)
     click(app, "Next fact ▶")
     assert "Updated: Richal now lives in Pune." in page_html(app)
-    for _ in range(10):
+    for _ in range(len(DEMO_FACTS) - 2):
         click(app, "Next fact ▶")
     assert "Demo complete" in page_html(app)
-    assert metric(app, "Decisions") == "7"
+    assert metric(app, "Decisions") == "8"
 
     click(app, "Exit demo")
     assert metric(app, "Remembered") == "1"      # back to my own memory

@@ -265,9 +265,14 @@ export default function ChatPanel({
 
       {top}
 
-      {/* The conversation */}
+      {/* The conversation.
+          `relative` keeps the screen-reader copies (sr-only = position:absolute) INSIDE
+          this scroll box. Without it they escaped to the panel, made it ~4000px "tall"
+          inside, and the browser scrolled the whole panel: on a phone the header
+          vanished and a big empty gap appeared under the input (rehearsal 3).
+          Smaller minimum on phones so the guided-demo bar + input still fit. */}
       <div ref={log} role="log" aria-live="polite" aria-label="Conversation"
-        className="min-h-[16rem] flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        className="relative min-h-[10rem] flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:min-h-[16rem]">
         <AnimatePresence initial={false}>
           {messages.map((message) => (
             <motion.div key={message.id}

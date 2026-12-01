@@ -10,7 +10,7 @@
 // (see the "stages" explained at the top of TopicCard.jsx).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, MotionConfig } from 'framer-motion'
-import { api, downloadMemory, loadEverything } from './lib/api'
+import { api, downloadMemory, loadEverything, withRetry } from './lib/api'
 import { neonFor, topicKey } from './lib/look'
 import Background from './components/Background'
 import Hero from './components/Hero'
@@ -30,6 +30,9 @@ const TODAY = new Date().toISOString().slice(0, 10)
 const EMPTY_TIMELINE = { start: TODAY, end: TODAY, dates: [] }
 const CAPTION_MS = 2600 // how long Story mode shows a caption before the fact arrives
 const BETWEEN_MS = 1300 // pause after each fact, so the animation can be watched
+// The last fact is the story's climax (the dependency warning): keep it on screen
+// a little longer before the summary covers it. Found in rehearsal.
+const LAST_FACT_MS = 4000
 
 // The first message in each conversation.
 const GREETING = {
@@ -90,6 +93,7 @@ export default function App() {
   const [summary, setSummary] = useState(null) // the "Story complete" totals
   const [tab, setTab] = useState('chat') // phones only: which half is shown
   const [welcome, setWelcome] = useState(firstVisit)
+  const [starting, setStarting] = useState(false) // backend not answering yet: keep trying
   const [compare, setCompare] = useState(false) // Compare mode: questions answered twice
   const inputRef = useRef(null)
   const landFlight = useRef(() => {})
@@ -125,10 +129,15 @@ export default function App() {
     setTimeline(data.timeline)
   }, [])
 
-  // Load everything when the page opens or the memory space changes.
+  // Load everything when the page opens or the memory space changes. If the
+  // backend isn't answering yet (still starting), say so and keep trying.
   useEffect(() => {
+    let current = true
     setAsOf(null)
-    loadEverything(space).then(show).catch((e) => setError(e.message))
+    withRetry(() => loadEverything(space), { onWaiting: (waiting) => current && setStarting(waiting) })
+      .then((data) => { if (current) { show(data); setError('') } })
+      .catch((e) => { if (current) setError(e.message) })
+    return () => { current = false }
   }, [space, show])
 
   // Time travel: load the memory as it was on the chosen day.
@@ -271,7 +280,8 @@ export default function App() {
       await api.reset('demo') // the demo has its own memory; start it fresh
       setEvent(null)
       setMessages((all) => ({ ...all, demo: [GREETING.demo] }))
-      setDemo({ step: 0, total: 12, done: false, nextFact: null })
+      const status = await api.demoStatus() // how many facts the demo has
+      setDemo({ step: 0, total: status.total, done: false, nextFact: status.next_fact })
       setSpace('demo')
     } catch (e) {
       setError(e.message)
@@ -364,6 +374,7 @@ export default function App() {
       updated: data.stats.updated,
       ignored: lines.filter((l) => l.state === 'rejected' && !l.duplicate).length,
       duplicates: lines.filter((l) => l.duplicate).length,
+      warnings: lines.filter((l) => l.needs_review).length, // knock-on effects flagged
     })
     setStory(null)
   }
@@ -376,7 +387,11 @@ export default function App() {
       while (storyPlaying.current && !storyCancelled.current) {
         const more = await storyStep()
         if (storyCancelled.current) return
-        if (!more) { await finishStory(); return }
+        if (!more) {
+          await waitOrSkip(LAST_FACT_MS) // let the last fact sink in (Next skips this)
+          if (!storyCancelled.current) await finishStory()
+          return
+        }
         await waitOrSkip(BETWEEN_MS)
       }
     } catch (e) {
@@ -427,7 +442,10 @@ export default function App() {
     let more = false
     try {
       more = await storyStep(1200) // a short look at the caption, then go
-      if (!more && !storyCancelled.current) await finishStory()
+      if (!more && !storyCancelled.current) {
+        await waitOrSkip(LAST_FACT_MS)
+        if (!storyCancelled.current) await finishStory()
+      }
     } catch (e) {
       setError(e.message)
     } finally {
@@ -457,9 +475,10 @@ export default function App() {
   }
 
   // From the summary: stay in the story's memory to look around (with an Exit button).
-  function exploreStory() {
+  async function exploreStory() {
     setSummary(null)
-    setDemo({ step: 12, total: 12, done: true, nextFact: null })
+    const status = await api.demoStatus().catch(() => null)
+    setDemo({ step: status?.step ?? 0, total: status?.total ?? 0, done: true, nextFact: null })
   }
 
   // ---------------------------------------------------------------------------
@@ -476,6 +495,32 @@ export default function App() {
       show(await loadEverything(space))
     } catch (e) {
       setError(e.message)
+    }
+  }
+
+  // "Reset to demo": this memory becomes the whole demo story at once.
+  async function resetToDemo() {
+    if (busy || story) return
+    const where = space === 'demo' ? 'the demo memory' : 'your memory'
+    if (!window.confirm(`Replace ${where} with the full demo story? What's there now will be erased.`)) return
+    setBusy(true)
+    try {
+      await api.demoLoad(space)
+      setEvent(null)
+      setAsOf(null)
+      setMessages((all) => ({
+        ...all,
+        [space]: [GREETING[space], {
+          id: newId(), role: 'assistant',
+          intro: '↺ Reset to the demo story: Richal moved, changed jobs, got a rumour, '
+            + 'and Server A was upgraded. Ask me about it, or try the time slider!',
+        }],
+      }))
+      show(await loadEverything(space))
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -518,7 +563,13 @@ export default function App() {
         </div>
         <Hero demoActive={space === 'demo'} onStartDemo={startDemo} onStartStory={startStory} />
 
-        {error && (
+        {starting && (
+          <p role="status" className="glass mb-4 flex items-center gap-3 rounded-2xl px-4 py-3 text-white/85">
+            <span className="h-3 w-3 animate-pulse rounded-full bg-neon-cyan" />
+            ⏳ Starting up… one moment, MemoryMesh is getting ready.
+          </p>
+        )}
+        {error && !starting && (
           <p role="alert" className="glass mb-4 rounded-2xl px-4 py-3 text-neon-red">😵 {error}</p>
         )}
 
@@ -558,7 +609,8 @@ export default function App() {
             asOf={asOf}
             onTimeTravel={setAsOf}
             toolbar={<MemoryToolbar space={space} empty={topics.length === 0}
-              onDownload={downloadMyMemory} onClear={clearMemory} />}
+              onDownload={downloadMyMemory} onClear={clearMemory}
+              onResetToDemo={resetToDemo} busy={busy || !!story} />}
           />
         </div>
 

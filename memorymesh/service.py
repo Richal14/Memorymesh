@@ -502,3 +502,20 @@ def compare(conn, question: str, name: str | None = None, use_llm: bool = False)
         "naive": naive_answer,
         "same": normalize(mesh["answer"]).startswith(normalize(naive_answer["answer"]).rstrip(".")),
     }
+
+
+# ---------------------------------------------------------------------------
+# Reset to demo: a known, complete state in one click (the presenter's safety net)
+# ---------------------------------------------------------------------------
+def load_demo(conn) -> dict:
+    """Erase this memory, then fill it with the whole demo story at once.
+
+    Uses the rules only (no AI), so the result is exactly the same every time.
+    Returns the headline numbers afterwards.
+    """
+    from memorymesh.demo import DEMO_FACTS  # imported here: demo.py is only data
+
+    db.clear_all(conn)
+    for fact in DEMO_FACTS:
+        add_fact(conn, fact, use_llm=False)
+    return stats(conn)

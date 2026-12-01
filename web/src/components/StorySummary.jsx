@@ -7,10 +7,12 @@ import { CountUp } from './Stats'
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-// The one-line summary, e.g. "12 facts → 7 remembered, 2 updated, 2 ignored, 1 duplicate caught".
+// The one-line summary, e.g.
+// "15 facts → 8 remembered, 3 updated, 2 ignored, 1 duplicate caught, 1 knock-on warning".
 export function summaryLine(s) {
   return `${plural(s.facts, 'fact')} → ${s.remembered} remembered, ${s.updated} updated, `
     + `${s.ignored} ignored, ${plural(s.duplicates, 'duplicate')} caught`
+    + (s.warnings ? `, ${plural(s.warnings, 'knock-on warning')}` : '')
 }
 
 // Falling confetti: plain coloured pieces animated by Framer Motion (no library needed).

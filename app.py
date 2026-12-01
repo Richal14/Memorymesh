@@ -288,7 +288,7 @@ c4.metric("Decisions", len(conflicts), help="Times a new fact met an old one")
 # --- Demo ----------------------------------------------------------------------
 if not demo_active:
     st.button("▶ Play demo", on_click=start_demo, type="secondary",
-              help="Walk through 12 example facts, one at a time. "
+              help=f"Walk through {len(DEMO_FACTS)} example facts, one at a time. "
                    "Your own memories are kept safe.")
 else:
     step = st.session_state.get("demo_step", 0)

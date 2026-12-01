@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api import create_app
+from memorymesh.demo import DEMO_FACTS
 
 
 @pytest.fixture
@@ -170,7 +171,8 @@ def test_demo_next_steps_through_the_story(client):
     tell(client, "I live in Bangalore since 2024")  # my own memory
 
     first = client.post("/demo/next").json()
-    assert (first["step"], first["total"], first["done"]) == (1, 12, False)
+    total = len(DEMO_FACTS)
+    assert (first["step"], first["total"], first["done"]) == (1, total, False)
     assert first["fact_text"] == "I live in Delhi"
     assert first["said_by"] == "you"
     assert first["result"]["card"]["title"] == "New: Richal lives in Delhi."
@@ -179,16 +181,18 @@ def test_demo_next_steps_through_the_story(client):
     second = client.post("/demo/next").json()
     assert second["result"]["card"]["title"] == "Updated: Richal now lives in Pune."
 
-    for _ in range(10):
+    for _ in range(total - 2):
         last = client.post("/demo/next").json()
-    assert (last["step"], last["done"], last["next_fact"]) == (12, True, None)
+    assert (last["step"], last["done"], last["next_fact"]) == (total, True, None)
+    # The last fact upgrades Server A, which breaks Library X: a warning.
+    assert last["result"]["warnings"][0]["message"].startswith("⚠️ Library X may break")
 
     # Calling again after the end changes nothing.
     extra = client.post("/demo/next").json()
-    assert (extra["step"], extra["done"], extra["result"]) == (12, True, None)
+    assert (extra["step"], extra["done"], extra["result"]) == (total, True, None)
 
     # The demo has its own memory; mine is untouched.
-    assert client.get("/stats?space=demo").json()["decisions"] == 7
+    assert client.get("/stats?space=demo").json()["decisions"] == 8
     assert client.get("/stats").json()["remembered"] == 1
 
 
@@ -240,7 +244,7 @@ def test_docs_page_is_available(client):
 
 def test_demo_status_previews_without_adding(client):
     status = client.get("/demo").json()
-    assert (status["step"], status["total"], status["done"]) == (0, 12, False)
+    assert (status["step"], status["total"], status["done"]) == (0, len(DEMO_FACTS), False)
     assert status["next_fact"] == "I live in Delhi"
     assert status["next_caption"].startswith("Meet Richal")
     assert status["result"] is None
@@ -253,7 +257,7 @@ def test_demo_next_includes_story_captions(client):
     assert first["next_caption"] == "Richal moves cities… watch the memory update"
     assert client.get("/demo").json()["step"] == 1
 
-    for _ in range(11):
+    for _ in range(len(DEMO_FACTS) - 1):
         last = client.post("/demo/next").json()
     assert last["done"] is True
     assert (last["next_fact"], last["next_caption"]) == (None, None)
@@ -551,3 +555,29 @@ def test_benchmark_endpoint_runs_for_real(client):
     assert data["overall"]["memorymesh"] > data["overall"]["naive"]
     assert {c["key"] for c in data["categories"]} >= {"replace", "dependency", "temporal"}
     assert len(data["results"]) == data["scenarios"]
+
+
+# --- Reset to demo (Phase E) -------------------------------------------------------------------
+
+def test_reset_to_demo_replaces_only_my_memory(client):
+    chat(client, "I live in Bangalore", headers=ALICE)
+    chat(client, "I live in Goa", headers=BOB)
+    stats = client.post("/demo/load", headers=ALICE).json()
+    assert stats["decisions"] == 8                       # the whole story, at once
+    topics = client.get("/topics", headers=ALICE).json()
+    assert stats["remembered"] == sum(len(t["current"]) for t in topics)
+    titles = {t["title"] for t in topics}
+    assert {"Where Richal lives", "What Library X needs"} <= titles
+    lives = next(t for t in client.get("/topics", headers=ALICE).json() if t["title"] == "Where Richal lives")
+    assert lives["current"] == ["Pune"]                   # Bangalore was erased first
+    # The dependency warning is part of the story.
+    assert client.get("/reviews", headers=ALICE).json()[0]["fact"] == "Library X needs Python 3.11"
+    # Bob's memory is untouched.
+    assert client.post("/ask", json={"question": "Where do I live?"}, headers=BOB).json()["answer"] == "Richal lives in Goa."
+
+
+def test_reset_to_demo_is_always_the_same(client):
+    first = client.post("/demo/load").json()
+    chat(client, "I live in Chennai")
+    second = client.post("/demo/load").json()
+    assert first == second

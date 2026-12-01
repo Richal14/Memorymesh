@@ -3,7 +3,7 @@
 // category, and every story with what each memory answered.
 import { useEffect, useRef, useState } from 'react'
 import { motion, useInView } from 'framer-motion'
-import { api } from '../lib/api'
+import { api, withRetry } from '../lib/api'
 import { NEON } from '../lib/look'
 import { CountUp } from './Stats'
 
@@ -68,7 +68,7 @@ export default function Results() {
   const chartSeen = useInView(chart, { once: true, amount: 0.05 })
 
   useEffect(() => {
-    api.benchmark().then(setData).catch((e) => setError(e.message))
+    withRetry(() => api.benchmark()).then(setData).catch((e) => setError(e.message))
   }, [])
 
   if (error) return <p className="glass rounded-2xl px-4 py-3 text-neon-red">😵 {error}</p>

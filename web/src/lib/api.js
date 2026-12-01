@@ -29,6 +29,30 @@ export function visitorId() {
   }
 }
 
+// "Can't reach the backend" errors are marked, so callers can wait and retry
+// (e.g. while the backend is still starting, or a free server is waking up).
+function offlineError() {
+  const error = new Error(OFFLINE)
+  error.offline = true
+  return error
+}
+
+// Try `load` again every `delayMs` while the backend can't be reached.
+// `onWaiting(true)` is called while waiting, so the page can say "Starting up…".
+export async function withRetry(load, { attempts = 20, delayMs = 1500, onWaiting = () => {} } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const result = await load()
+      onWaiting(false)
+      return result
+    } catch (error) {
+      if (!error.offline || attempt >= attempts) { onWaiting(false); throw error }
+      onWaiting(true)
+      await new Promise((resolve) => setTimeout(resolve, delayMs))
+    }
+  }
+}
+
 async function request(path, options = {}) {
   let response
   try {
@@ -37,13 +61,14 @@ async function request(path, options = {}) {
       ...options,
     })
   } catch {
-    throw new Error(OFFLINE) // network error: the backend isn't running
+    throw offlineError() // network error: the backend isn't running (yet)
   }
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
     // The backend sends friendly messages as {"detail": "..."}.
     const message = typeof data.detail === 'string' ? data.detail : null
-    throw new Error(message || (response.status >= 500 ? OFFLINE : 'That request was not valid.'))
+    if (!message && response.status >= 500) throw offlineError()
+    throw new Error(message || 'That request was not valid.')
   }
   return data
 }
@@ -65,6 +90,7 @@ export const api = {
   ask: (space, question) => post(`/ask?space=${space}`, { question }),
   demoStatus: () => request('/demo'), // what comes next (changes nothing)
   demoNext: () => post('/demo/next'),
+  demoLoad: (space) => post(`/demo/load?space=${space}`), // "Reset to demo"
   reset: (space) => post(`/reset?space=${space}`),
   export: (space) => request(`/export?space=${space}`),
 }

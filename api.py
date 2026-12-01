@@ -14,6 +14,7 @@ Endpoints
     GET  /graph       nodes (memories) + links (decisions) for a chart
     GET  /demo        where the demo is + the next fact's story caption
     POST /demo/next   add the next demo fact (one at a time)
+    POST /demo/load   "Reset to demo": your memory becomes the whole demo story
     POST /compare     the same question to MemoryMesh and to a naive memory
     GET  /benchmark   72 conflict stories: MemoryMesh vs a naive memory (real run)
     GET  /reviews     facts that need a review (a dependency changed)
@@ -484,6 +485,15 @@ def create_app(db_path: str | None = None) -> FastAPI:
         """Everything in your memory, as one JSON file ("Download my memory")."""
         with memory(space, visitor) as c:
             return service.export(c)
+
+    @app.post("/demo/load", response_model=StatsOut)
+    def demo_load(space: Space = SPACE_QUERY, visitor: str = VISITOR):
+        """"Reset to demo": replace YOUR memory in this space with the whole demo story.
+
+        Instant and always identical (rules only). Other visitors are not touched.
+        """
+        with memory(space, visitor) as c:
+            return service.load_demo(c)
 
     @app.post("/reset", response_model=ResetOut)
     def reset(space: Space = SPACE_QUERY, visitor: str = VISITOR):

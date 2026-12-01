@@ -107,11 +107,13 @@ function NowChip({ line, event }) {
 }
 
 // The cyan link between two facts that are both true.
-// Vertical on phones (chips stack), horizontal on wider screens (chips side by side).
+// Vertical when the CARD is narrow (chips stack), horizontal when it's wide enough
+// for chips side by side. It follows the card's width (a container query, "@sm:"),
+// not the screen's: two cards side by side on a big screen are narrow too.
 function Link({ draw }) {
   return (
     <motion.div
-      className="ml-10 h-4 w-[3px] self-start rounded-full sm:ml-0 sm:h-[3px] sm:w-10 sm:self-center"
+      className="ml-10 h-4 w-[3px] self-start rounded-full @sm:ml-0 @sm:h-[3px] @sm:w-10 @sm:self-center"
       style={{ background: NEON.cyan, boxShadow: `0 0 12px ${NEON.cyan}`, originX: 0, originY: 0 }}
       initial={draw ? { scale: 0 } : false}
       animate={{ scale: 1 }}
@@ -237,13 +239,14 @@ export default function TopicCard({ topic, event }) {
       )}
 
       <SectionLabel>Now</SectionLabel>
-      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-stretch sm:gap-y-2">
+      <div className="@container">
+      <div className="flex flex-col @sm:flex-row @sm:flex-wrap @sm:items-stretch @sm:gap-y-2">
         {current.length === 0 && <span className="text-white/40">Nothing believed right now.</span>}
         {current.map((line, i) => {
           const next = current[i + 1]
           const nextHidden = next && mine?.memoryId === next.id && mine.stage === 'arriving'
           return (
-            <div key={line.id} className="flex flex-col sm:flex-row">
+            <div key={line.id} className="flex flex-col @sm:flex-row">
               <NowChip line={line} event={chipEvent} />
               {next && !nextHidden && (
                 <Link key={`${line.id}-${next.id}`} draw={mine?.action === 'COEXIST' && mine.memoryId === next.id} />
@@ -251,6 +254,7 @@ export default function TopicCard({ topic, event }) {
             </div>
           )
         })}
+      </div>
       </div>
 
       {history.length > 0 && (
