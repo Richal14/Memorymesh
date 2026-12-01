@@ -60,12 +60,13 @@ web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend 
   src/App.jsx           Page layout + play(): the step-by-step animation story
   src/components/       Hero, Stats (count-up), FactInput (chips, source picker),
                         EventBanner, DemoBar, TopicCard (Now/History/Ignored + all
-                        per-decision animations), FlyingFact, AskChat, MemoryGraph
+                        per-decision animations), FlyingFact, AskChat, MemoryGraph,
+                        StoryBar + StorySummary (Story mode, confetti), HowItWorks
   src/lib/api.js        Every fetch to the backend
   src/lib/look.js       Neon colours + plain-English captions
 api.py                  FastAPI backend: create_app(db_path) + module-level `app`.
                         POST /facts, GET /topics, POST /ask, GET /stats, GET /graph,
-                        POST /demo/next, POST /reset; ?space=main|demo on each
+                        GET /demo, POST /demo/next, POST /reset; ?space=main|demo
 app.py                  Streamlit UI (kept as a backup front end; works on its own).
                         One column, no tabs/sidebar: numbers, ▶ demo,
                         1. Tell me something, result card, 2. Your memories (topic
@@ -89,7 +90,8 @@ memorymesh/
   llm.py                Optional LLM engine: decide() asks an OpenAI-compatible API,
                         validates the JSON reply strictly, raises LLMError on any problem
   config.py             Reads settings from environment / .env (read on each call)
-  demo.py               DEMO_FACTS: 12 facts that trigger every decision type
+  demo.py               DEMO_FACTS: 12 facts that trigger every decision type;
+                        DEMO_CAPTIONS: one Story mode caption per fact
 tests/
   conftest.py           Autouse fixture blanks LLM_API_KEY so no test hits a real API
   test_rules.py         Decision logic, one test per decision type plus edge cases
@@ -144,6 +146,16 @@ screenshots/            Screenshots of the app (for README / pitch)
   (may be missing from an old terminal's PATH; dev.py finds it anyway).
 - `.claude/launch.json` "memorymesh-web" runs dev.py against `data/preview/` so
   previews never touch the real memory.
+- Story mode (`App.jsx`, "Story mode" section): resets the demo space, then a loop
+  shows `next_caption` from `GET /demo` for `CAPTION_MS`, calls `/demo/next`,
+  runs `play(result, 'demo')`, waits `BETWEEN_MS`. Pause/Play/Next/Exit work through
+  refs (`storyPlaying`, `storyRunning`, `storyCancelled`, `skipWait`) so the loop
+  sees them at once. It auto-pauses when the page is hidden. The summary counts
+  come from the demo memory (rejected lines split into ignored vs `duplicate`).
+- Captions live in `memorymesh/demo.py` `DEMO_CAPTIONS`, one per `DEMO_FACTS` entry
+  (`tests/test_demo.py` checks they line up).
+- `afterPaint()` races requestAnimationFrame against 150 ms: hidden tabs draw no
+  frames, and an un-raced wait froze Story mode.
 
 ### API notes (`api.py`)
 

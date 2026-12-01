@@ -234,3 +234,27 @@ def test_llm_fallback_through_the_api(client, monkeypatch):
 def test_docs_page_is_available(client):
     assert client.get("/docs").status_code == 200
     assert "/facts" in client.get("/openapi.json").json()["paths"]
+
+
+# --- GET /demo and story captions --------------------------------------------------
+
+def test_demo_status_previews_without_adding(client):
+    status = client.get("/demo").json()
+    assert (status["step"], status["total"], status["done"]) == (0, 12, False)
+    assert status["next_fact"] == "I live in Delhi"
+    assert status["next_caption"].startswith("Meet Richal")
+    assert status["result"] is None
+    assert client.get("/demo").json()["step"] == 0  # looking changes nothing
+
+
+def test_demo_next_includes_story_captions(client):
+    first = client.post("/demo/next").json()
+    assert first["caption"].startswith("Meet Richal")
+    assert first["next_caption"] == "Richal moves cities… watch the memory update"
+    assert client.get("/demo").json()["step"] == 1
+
+    for _ in range(11):
+        last = client.post("/demo/next").json()
+    assert last["done"] is True
+    assert (last["next_fact"], last["next_caption"]) == (None, None)
+    assert client.get("/demo").json()["done"] is True

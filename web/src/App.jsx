@@ -19,8 +19,13 @@ import TopicCard from './components/TopicCard'
 import AskChat from './components/AskChat'
 import MemoryGraph from './components/MemoryGraph'
 import FlyingFact from './components/FlyingFact'
+import StoryBar from './components/StoryBar'
+import StorySummary from './components/StorySummary'
+import HowItWorks from './components/HowItWorks'
 
 const EMPTY_STATS = { remembered: 0, updated: 0, ignored: 0, decisions: 0, topics: 0 }
+const CAPTION_MS = 2600 // how long Story mode shows a caption before the fact arrives
+const BETWEEN_MS = 1300 // pause after each fact, so the animation can be watched
 
 // Animations on or off. Starts from the computer's "reduce motion" setting,
 // unless the person already chose with the Motion switch (remembered in the browser).
@@ -32,8 +37,12 @@ function initialMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full'
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-// Wait until React has drawn the latest changes on screen.
-const afterPaint = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+// Wait until React has drawn the latest changes on screen. Browsers stop
+// drawing frames in hidden tabs, so never wait more than 150 ms for it.
+const afterPaint = () => Promise.race([
+  new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  sleep(150),
+])
 
 function SectionTitle({ children, sub }) {
   return (
@@ -55,8 +64,20 @@ export default function App() {
   const [error, setError] = useState('')
   const [demo, setDemo] = useState(null) // guided demo progress
   const [motionPref, setMotionPref] = useState(initialMotion)
+  const [story, setStory] = useState(null) // Story mode: { status, phase, current, total, caption }
+  const [summary, setSummary] = useState(null) // the "Story complete" totals
   const inputRef = useRef(null)
   const landFlight = useRef(() => {})
+
+  // Story mode runs as a long async loop. Refs (not state) let that loop see
+  // Pause / Play / Exit immediately, without waiting for React to re-render.
+  const storyPlaying = useRef(false) // true = keep going on its own
+  const storyRunning = useRef(false) // true = the loop (or one step) is in progress
+  const storyCancelled = useRef(false) // true = Exit was pressed
+  const skipped = useRef(false) // true = Next was pressed during a wait
+  const skipWait = useRef(() => {}) // ends the current wait early
+  const motionRef = useRef(motionPref) // the loop reads the latest Motion setting
+  motionRef.current = motionPref
 
   // Tell the CSS (glow blobs, spinning border…) whether to animate.
   useEffect(() => { document.documentElement.dataset.motion = motionPref }, [motionPref])
@@ -82,7 +103,7 @@ export default function App() {
   async function fly(event) {
     const targetId = event.duplicate ? event.relatedId : event.memoryId
     const target = document.querySelector(`[data-mem-id="${targetId}"]`)
-    if (!target || !inputRef.current || motionPref === 'reduced') return
+    if (!target || !inputRef.current || motionRef.current === 'reduced') return
     // If the chip is off screen, scroll just enough to show it ("nearest"),
     // so the input box usually stays in view too.
     const box = target.getBoundingClientRect()
@@ -105,7 +126,9 @@ export default function App() {
   }
 
   // Play the animation story for one result from the backend.
-  async function play(result) {
+  // `playSpace` is passed explicitly by Story mode, which switches to the demo
+  // space and starts playing before React has re-rendered with the new space.
+  async function play(result, playSpace = space) {
     const event = {
       action: result.decision.action,
       engine: result.decision.engine,
@@ -117,7 +140,7 @@ export default function App() {
       value: result.memory.value,
       topicKey: topicKey(result.topic),
     }
-    const fresh = loadEverything(space) // start loading now, use it below
+    const fresh = loadEverything(playSpace) // start loading now, use it below
 
     // 1. Replace / more detail: strike through the old fact before it moves.
     if (event.action === 'REPLACE' || event.action === 'MODIFY') {
@@ -188,6 +211,161 @@ export default function App() {
     setSpace('main')
   }
 
+  // ---------------------------------------------------------------------------
+  // Story mode: the demo facts play by themselves, one at a time. Before each
+  // fact a caption says what to watch for; at the end a summary screen appears.
+  // ---------------------------------------------------------------------------
+
+  // Wait `ms`, unless Next ends the wait early.
+  function waitOrSkip(ms) {
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(timer); skipWait.current = () => {}; resolve() }
+      const timer = setTimeout(done, ms)
+      skipWait.current = () => { skipped.current = true; done() }
+    })
+  }
+
+  // Show the caption for a while. While paused, keep showing it until Play or Next.
+  async function holdCaption(ms) {
+    skipped.current = false
+    await waitOrSkip(ms)
+    while (!storyPlaying.current && !skipped.current && !storyCancelled.current) {
+      await waitOrSkip(250)
+    }
+  }
+
+  // One fact: caption first, then the fact arrives and animates.
+  // Returns true if there are more facts to come.
+  async function storyStep(captionMs = CAPTION_MS) {
+    const status = await api.demoStatus()
+    if (status.done) return false
+    setStory((s) => s && { ...s, phase: 'caption', current: status.step + 1, total: status.total, caption: status.next_caption })
+    await holdCaption(captionMs)
+    if (storyCancelled.current) return false
+
+    setStory((s) => s && { ...s, phase: 'acting' })
+    setBusy(true)
+    try {
+      const reply = await api.demoNext()
+      if (reply.result) await play(reply.result, 'demo')
+      if (!reply.done && !storyPlaying.current && !storyCancelled.current) {
+        // Paused: show what comes next while waiting.
+        setStory((s) => s && { ...s, phase: 'caption', current: reply.step + 1, caption: reply.next_caption })
+      }
+      return !reply.done
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Count everything up for the summary screen, straight from the demo memory.
+  async function finishStory() {
+    storyPlaying.current = false
+    const data = await loadEverything('demo')
+    const lines = data.topics.flatMap((topic) => topic.lines)
+    setSummary({
+      facts: lines.length,
+      remembered: data.stats.remembered,
+      updated: data.stats.updated,
+      ignored: lines.filter((l) => l.state === 'rejected' && !l.duplicate).length,
+      duplicates: lines.filter((l) => l.duplicate).length,
+    })
+    setStory(null)
+  }
+
+  // The auto-play loop. Stops when paused, exited, or out of facts.
+  async function runStory() {
+    if (storyRunning.current) return
+    storyRunning.current = true
+    try {
+      while (storyPlaying.current && !storyCancelled.current) {
+        const more = await storyStep()
+        if (storyCancelled.current) return
+        if (!more) { await finishStory(); return }
+        await waitOrSkip(BETWEEN_MS)
+      }
+    } catch (e) {
+      setError(e.message)
+      pauseStory()
+    } finally {
+      storyRunning.current = false
+    }
+  }
+
+  async function startStory() {
+    if (storyRunning.current) return
+    setError('')
+    setSummary(null)
+    setEvent(null)
+    setDemo(null)
+    try {
+      await api.reset('demo') // Story mode always starts from an empty demo memory
+      const status = await api.demoStatus()
+      setSpace('demo')
+      show(await loadEverything('demo'))
+      storyCancelled.current = false
+      storyPlaying.current = true
+      setStory({ status: 'playing', phase: 'caption', current: 1, total: status.total, caption: status.next_caption })
+      inputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      runStory()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  function pauseStory() {
+    storyPlaying.current = false
+    setStory((s) => s && { ...s, status: 'paused' })
+  }
+
+  function resumeStory() {
+    storyPlaying.current = true
+    setStory((s) => s && { ...s, status: 'playing' })
+    runStory() // does nothing if the loop is still finishing a step
+  }
+
+  // Next: while waiting, skip the wait; while paused and idle, play exactly one fact.
+  async function nextStoryFact() {
+    if (storyRunning.current) { skipWait.current(); return }
+    storyRunning.current = true
+    let more = false
+    try {
+      more = await storyStep(1200) // a short look at the caption, then go
+      if (!more && !storyCancelled.current) await finishStory()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      storyRunning.current = false
+    }
+    // If ▶ Play was pressed while this fact was playing, carry on from here.
+    if (more && storyPlaying.current && !storyCancelled.current) runStory()
+  }
+
+  // Pause Story mode when the page is hidden (another tab or window), so
+  // nobody misses part of it. Press ▶ Play to continue.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden && storyPlaying.current) pauseStory()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  function exitStory() {
+    storyCancelled.current = true
+    storyPlaying.current = false
+    skipWait.current()
+    setStory(null)
+    setSummary(null)
+    exitDemo()
+  }
+
+  // From the summary: stay in the story's memory to look around (with an Exit button).
+  function exploreStory() {
+    setSummary(null)
+    setDemo({ step: 12, total: 12, done: true, nextFact: null })
+  }
+
   async function eraseMemory() {
     if (!window.confirm('Erase every memory shown on this page? This cannot be undone.')) return
     try {
@@ -204,18 +382,19 @@ export default function App() {
       <Background />
       <FlyingFact flight={flight} onDone={() => landFlight.current()} />
 
-      {/* Motion on/off switch, top right */}
+      {/* Motion on/off switch: top right (bottom right on phones, hidden there
+          while the Story bar uses the bottom of the screen) */}
       <button
         onClick={toggleMotion}
         aria-pressed={motionPref === 'full'}
-        className="glass fixed bottom-3 right-3 z-40 rounded-full px-3.5 py-1.5 text-sm text-white/80 hover:text-white sm:bottom-auto sm:top-3"
+        className={`glass fixed bottom-3 right-3 z-40 rounded-full px-3.5 py-1.5 text-sm text-white/80 hover:text-white sm:bottom-auto sm:top-3 ${story ? 'hidden sm:block' : ''}`}
         title="Turn animations on or off"
       >
         {motionPref === 'full' ? '✨ Motion on' : '⏸ Motion off'}
       </button>
 
       <main className="mx-auto max-w-5xl px-4 pb-24 sm:px-6">
-        <Hero demoActive={space === 'demo'} onStartDemo={startDemo} />
+        <Hero demoActive={space === 'demo'} onStartDemo={startDemo} onStartStory={startStory} />
 
         <Stats stats={stats} />
 
@@ -225,7 +404,7 @@ export default function App() {
               <DemoBar demo={demo} busy={busy} onNext={nextDemoFact} onExit={exitDemo} />
             )}
           </AnimatePresence>
-          <FactInput onRemember={remember} busy={busy} inputRef={inputRef} />
+          <FactInput onRemember={remember} busy={busy || !!story} locked={!!story} inputRef={inputRef} />
           <EventBanner event={event} error={error} />
         </div>
 
@@ -252,7 +431,12 @@ export default function App() {
         <SectionTitle sub="how every fact connects">Memory graph</SectionTitle>
         <MemoryGraph graph={graph} />
 
-        <footer className="mt-16 flex flex-wrap items-center justify-between gap-3 text-sm text-white/40">
+        <div id="how-it-works" className="scroll-mt-6">
+          <SectionTitle sub="four steps, every time a fact arrives">How it works</SectionTitle>
+          <HowItWorks />
+        </div>
+
+        <footer className={`mt-16 flex flex-wrap items-center justify-between gap-3 text-sm text-white/40 ${story ? 'pb-56' : ''}`}>
           <span>MemoryMesh · SNH'26 · works offline, AI optional</span>
           <span className="flex gap-4">
             <a className="hover:text-white/70" href="/api/docs" target="_blank" rel="noreferrer">API docs</a>
@@ -262,6 +446,20 @@ export default function App() {
           </span>
         </footer>
       </main>
+
+      {/* Story mode: the control bar while playing, the summary at the end */}
+      <AnimatePresence>
+        {story && (
+          <StoryBar story={story} captionMs={CAPTION_MS}
+            onPause={pauseStory} onPlay={resumeStory} onNext={nextStoryFact} onExit={exitStory} />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {summary && (
+          <StorySummary summary={summary} confetti={motionPref === 'full'}
+            onReplay={startStory} onExplore={exploreStory} onExit={exitStory} />
+        )}
+      </AnimatePresence>
     </MotionConfig>
   )
 }

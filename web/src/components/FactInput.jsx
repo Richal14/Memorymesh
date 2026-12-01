@@ -24,7 +24,8 @@ const EXAMPLES = [
 
 const iconFor = (id) => SOURCES.find((s) => s.id === id)?.icon
 
-export default function FactInput({ onRemember, busy, inputRef }) {
+// `locked` = Story mode is playing, so typing is paused until it ends.
+export default function FactInput({ onRemember, busy, locked = false, inputRef }) {
   const [text, setText] = useState('')
   const [source, setSource] = useState('me')
 
@@ -58,7 +59,7 @@ export default function FactInput({ onRemember, busy, inputRef }) {
             disabled={busy || !text.trim()}
             className="rounded-[1.4rem] bg-gradient-to-r from-neon-purple via-neon-pink to-neon-cyan px-7 py-3.5 text-lg font-bold text-white shadow-lg disabled:opacity-40"
           >
-            {busy ? 'Thinking…' : 'Remember ✨'}
+            {locked ? 'Story playing…' : busy ? 'Thinking…' : 'Remember ✨'}
           </motion.button>
         </form>
       </div>

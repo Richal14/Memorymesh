@@ -42,3 +42,20 @@ DEMO_FACTS = [
     Fact("Richal", "likes", "Cricket!", text="Cricket is my favourite",
          valid_from="2026-01-01"),                                   # REJECT (duplicate)
 ]
+
+# A short caption for each demo fact, shown BEFORE it arrives in Story mode,
+# so people know what to watch for. Same order as DEMO_FACTS.
+DEMO_CAPTIONS = [
+    "Meet Richal. First fact: where Richal lives…",
+    "Richal moves cities… watch the memory update",
+    "An old CV says Mumbai… but is that news, or old news?",
+    "Richal starts a new job…",
+    "More detail arrives about that job…",
+    "At home, Richal drinks tea…",
+    "…but at work it's coffee. Can both be true?",
+    "Richal says: I'm vegetarian.",
+    "A chat guess claims the opposite… who should it trust?",
+    "Richal loves cricket…",
+    "…and chess too. Hobbies can stack up.",
+    "Cricket again! New fact, or something it already knows?",
+]

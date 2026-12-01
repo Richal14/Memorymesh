@@ -1,7 +1,7 @@
 // The top of the page: big title, one-line explanation, and the demo button.
 import { motion } from 'framer-motion'
 
-export default function Hero({ demoActive, onStartDemo }) {
+export default function Hero({ demoActive, onStartDemo, onStartStory }) {
   return (
     <header className="pt-14 pb-8 text-center sm:pt-20">
       <motion.div
@@ -36,17 +36,34 @@ export default function Hero({ demoActive, onStartDemo }) {
       </motion.p>
 
       {!demoActive && (
-        <motion.button
+        <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ delay: 0.4 }}
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.96 }}
-          onClick={onStartDemo}
-          className="glass mt-7 rounded-full px-6 py-3 font-semibold text-white"
+          className="mt-7 flex flex-wrap items-center justify-center gap-3"
         >
-          ▶ Play the guided demo
-        </motion.button>
+          {/* Story mode: the demo plays by itself, with captions */}
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.96 }}
+            onClick={onStartStory}
+            className="rounded-full bg-gradient-to-r from-neon-purple via-neon-pink to-neon-cyan px-7 py-3 text-lg font-bold text-white shadow-[0_0_40px_-6px_rgba(236,72,153,0.7)]"
+          >
+            ▶ Story mode
+          </motion.button>
+          {/* The same demo, one click per fact */}
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.96 }}
+            onClick={onStartDemo}
+            className="glass rounded-full px-6 py-3 font-semibold text-white"
+          >
+            Step through it myself
+          </motion.button>
+          <a href="#how-it-works" className="px-3 py-3 font-semibold text-white/60 hover:text-white">
+            How it works ↓
+          </a>
+        </motion.div>
       )}
     </header>
   )

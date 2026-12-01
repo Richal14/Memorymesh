@@ -10,6 +10,7 @@ Endpoints
     POST /ask         question -> answer + what it was based on
     GET  /stats       Remembered / Updated / Ignored / Decisions counts
     GET  /graph       nodes (memories) + links (decisions) for a chart
+    GET  /demo        where the demo is + the next fact's story caption
     POST /demo/next   add the next demo fact (one at a time)
     POST /reset       erase all memories in one space
 
@@ -30,7 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from memorymesh import config, db, phrasing, service
-from memorymesh.demo import DEMO_FACTS
+from memorymesh.demo import DEMO_CAPTIONS, DEMO_FACTS
 from memorymesh.parser import ParseError
 
 Space = Literal["main", "demo"]
@@ -172,9 +173,11 @@ class DemoOut(BaseModel):
     total: int
     done: bool
     fact_text: str | None = Field(None, description="The sentence that was just added.")
+    caption: str | None = Field(None, description="Story caption of the fact just added.")
     said_by: str | None = None
     result: FactResult | None = None
     next_fact: str | None = Field(None, description="Preview of the fact the next call will add.")
+    next_caption: str | None = Field(None, description="Story caption to show before the next fact.")
 
 
 class ResetOut(BaseModel):
@@ -261,31 +264,50 @@ def create_app(db_path: str | None = None) -> FastAPI:
         with lock:
             return service.graph(conn(space))
 
+    def demo_step() -> int:
+        """How many demo facts have been added so far.
+
+        Worked out from how many memories the demo space holds, so it survives
+        a server restart and needs no extra state.
+        """
+        return min(len(db.list_memories(conn("demo"))), len(DEMO_FACTS))
+
+    def preview(step: int) -> dict:
+        """The upcoming fact and its story caption, or None at the end."""
+        if step >= len(DEMO_FACTS):
+            return {"next_fact": None, "next_caption": None}
+        return {"next_fact": DEMO_FACTS[step].text, "next_caption": DEMO_CAPTIONS[step]}
+
+    @app.get("/demo", response_model=DemoOut)
+    def demo_status():
+        """Where the demo is, and what comes next. Changes nothing."""
+        with lock:
+            step = demo_step()
+        total = len(DEMO_FACTS)
+        return DemoOut(step=step, total=total, done=step >= total, **preview(step))
+
     @app.post("/demo/next", response_model=DemoOut)
     def demo_next():
-        """Add the next demo fact to the demo space. Call /reset?space=demo to start over.
-
-        The step is worked out from how many memories the demo space holds, so
-        it survives a server restart and needs no extra state.
-        """
+        """Add the next demo fact to the demo space. Call /reset?space=demo to start over."""
+        total = len(DEMO_FACTS)
         with lock:
-            demo_conn = conn("demo")
-            step = len(db.list_memories(demo_conn))
-            total = len(DEMO_FACTS)
+            step = demo_step()
             if step >= total:
                 return DemoOut(step=total, total=total, done=True)
             fact = DEMO_FACTS[step]
             # The demo always uses the rules, so it plays the same way every time.
-            result = service.remember(demo_conn, fact, use_llm=False)
+            result = service.remember(conn("demo"), fact, use_llm=False)
+        caption = DEMO_CAPTIONS[step]
         step += 1
         return DemoOut(
             step=step,
             total=total,
             done=step >= total,
             fact_text=fact.text,
+            caption=caption,
             said_by=phrasing.who(fact.source),
             result=result,
-            next_fact=DEMO_FACTS[step].text if step < total else None,
+            **preview(step),
         )
 
     @app.post("/reset", response_model=ResetOut)

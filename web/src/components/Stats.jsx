@@ -11,7 +11,9 @@ const TILES = [
   { key: 'decisions', label: 'Decisions', hint: 'conflicts resolved', colour: NEON.cyan },
 ]
 
-function CountUp({ value }) {
+// Shows a number that counts from its old value to the new one.
+// Exported so the Story mode summary can use it too.
+export function CountUp({ value }) {
   const [shown, setShown] = useState(value)
   const previous = useRef(value)
   useEffect(() => {

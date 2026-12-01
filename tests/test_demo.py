@@ -23,3 +23,10 @@ def test_demo_produces_expected_decisions():
     actions = [add_fact(conn, fact).decision.action for fact in DEMO_FACTS]
     conn.close()
     assert actions == EXPECTED
+
+
+def test_every_demo_fact_has_a_story_caption():
+    from memorymesh.demo import DEMO_CAPTIONS
+
+    assert len(DEMO_CAPTIONS) == len(DEMO_FACTS)
+    assert all(caption.strip() for caption in DEMO_CAPTIONS)

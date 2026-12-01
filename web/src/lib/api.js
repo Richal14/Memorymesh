@@ -32,6 +32,7 @@ export const api = {
   stats: (space) => request(`/stats?space=${space}`),
   graph: (space) => request(`/graph?space=${space}`),
   ask: (space, question) => post(`/ask?space=${space}`, { question }),
+  demoStatus: () => request('/demo'), // what comes next (changes nothing)
   demoNext: () => post('/demo/next'),
   reset: (space) => post(`/reset?space=${space}`),
 }
