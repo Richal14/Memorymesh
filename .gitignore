@@ -1,0 +1,35 @@
+# Files Git should never track.
+
+# The virtual environment: large, machine-specific, rebuilt from requirements.txt
+.venv/
+venv/
+
+# Secrets: your real API key lives here. Commit .env.example instead.
+.env
+
+# Python bytecode caches, created automatically when code runs
+__pycache__/
+*.py[cod]
+
+# Test and tool caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local SQLite databases (the app recreates them on start)
+*.db
+*.sqlite
+*.sqlite3
+data/
+
+# Streamlit local secrets
+.streamlit/secrets.toml
+
+# Personal Claude Code settings (shared project files in .claude/ are kept)
+.claude/settings.local.json
+
+# Editor and OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

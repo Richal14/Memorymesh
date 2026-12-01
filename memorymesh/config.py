@@ -1,0 +1,47 @@
+"""Settings, read from environment variables or a local .env file.
+
+Values are read inside functions (not once at import time) so that tests can
+change an environment variable and see the new value immediately.
+"""
+
+import os
+
+from dotenv import load_dotenv
+
+# Copy .env values into os.environ. If there is no .env file this does nothing,
+# and it never overwrites variables that are already set.
+load_dotenv()
+
+DEFAULT_DB_PATH = "data/memorymesh.db"
+
+# Defaults point at Groq's free tier. .env.example shows how to switch to Gemini.
+DEFAULT_LLM_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_LLM_MODEL = "llama-3.3-70b-versatile"
+
+# Give up on an LLM request after this many seconds and fall back to the rules.
+LLM_TIMEOUT_SECONDS = 20
+
+
+def db_path() -> str:
+    """Where the SQLite database file lives."""
+    return os.getenv("MEMORYMESH_DB_PATH") or DEFAULT_DB_PATH
+
+
+def llm_api_key() -> str:
+    """The LLM API key, or an empty string when none is set."""
+    return os.getenv("LLM_API_KEY", "").strip()
+
+
+def llm_configured() -> bool:
+    """True when an LLM API key is present."""
+    return bool(llm_api_key())
+
+
+def llm_base_url() -> str:
+    """Address of the OpenAI-compatible API (Groq, Gemini, ...)."""
+    return os.getenv("LLM_BASE_URL", "").strip() or DEFAULT_LLM_BASE_URL
+
+
+def llm_model() -> str:
+    """Name of the model to ask, e.g. "llama-3.3-70b-versatile"."""
+    return os.getenv("LLM_MODEL", "").strip() or DEFAULT_LLM_MODEL

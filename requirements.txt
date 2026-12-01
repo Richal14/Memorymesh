@@ -1,0 +1,19 @@
+# MemoryMesh dependencies
+# Install with:  .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+#
+# ">=" means "this version or newer". We use minimum versions instead of exact
+# pins so pip can pick builds that work on your Python version (3.14).
+# SQLite needs no entry here: it ships with Python as the built-in "sqlite3" module.
+
+# Web user interface (run with: streamlit run app.py)
+streamlit>=1.40
+
+# Reads settings such as LLM_API_KEY from a local .env file into os.environ
+python-dotenv>=1.0
+
+# Client for any OpenAI-compatible API. Groq and Gemini both offer one,
+# so this single library covers both. Only used when an API key is set.
+openai>=1.50
+
+# Test runner (run with: python -m pytest)
+pytest>=8.0

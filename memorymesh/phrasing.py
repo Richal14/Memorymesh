@@ -1,0 +1,252 @@
+"""Plain-English wording for the UI, so people never see jargon like "lives_in".
+
+These functions only READ facts and decisions; they never change memory.
+They work with both Fact and Memory objects, since both have subject,
+attribute, value, context, source, confidence and valid_from.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from memorymesh.models import (
+    ACTIVE, ADD, COEXIST, MODIFY, REJECT, REJECTED, REPLACE, SUPERSEDED,
+)
+from memorymesh.rules import (
+    DEFAULT_TRUST, REJECT_MARGIN, SOURCE_TRUST, day, is_refinement, normalize, strength,
+)
+
+# attribute -> (topic title, sentence). {s} = subject, {sp} = "Richal's", {v} = value.
+TOPICS = {
+    "lives_in": ("Where {s} lives", "{s} lives in {v}"),
+    "works_at": ("Where {s} works", "{s} works at {v}"),
+    "drinks": ("What {s} drinks", "{s} drinks {v}"),
+    "diet": ("{sp} diet", "{s} is {v}"),
+    "likes": ("What {s} likes", "{s} likes {v}"),
+    "dislikes": ("What {s} dislikes", "{s} dislikes {v}"),
+    "speaks": ("Languages {s} speaks", "{s} speaks {v}"),
+    "age": ("{sp} age", "{s} is {v} years old"),
+    "hometown": ("Where {s} is from", "{s} is from {v}"),
+    "runs": ("What {s} runs", "{s} runs {v}"),
+    "owns": ("What {s} owns", "{s} owns {v}"),
+}
+
+# Who said it, in words. Anything not listed is shown with underscores removed.
+SOURCE_LABELS = {
+    "user": "you",
+    "colleague": "a colleague",
+    "website": "a website",
+    "unknown": "an unknown source",
+    "document": "a document",
+    "chat_inference": "a guess from chat",
+    "other": "another source",
+}
+
+# Contexts that read naturally as "at work", "at home".
+PLACE_CONTEXTS = {"work", "home", "school", "college", "office"}
+
+# Short verbs for the graph's arrows.
+ACTION_VERBS = {
+    REPLACE: "replaced", MODIFY: "added detail to", COEXIST: "kept alongside",
+    REJECT: "ignored in favour of",
+}
+
+
+def who(source: str) -> str:
+    """"user" -> "you", "colleague" -> "a colleague"."""
+    return SOURCE_LABELS.get(source, source.replace("_", " "))
+
+
+def possessive(name: str) -> str:
+    """"Richal" -> "Richal's", "James" -> "James'"."""
+    return name + ("'" if name.endswith("s") else "'s")
+
+
+def friendly_date(iso: str | None) -> str:
+    """"2026-03-01" -> "Mar 2026"."""
+    if not iso:
+        return ""
+    try:
+        return datetime.strptime(iso[:10], "%Y-%m-%d").strftime("%b %Y")
+    except ValueError:
+        return iso[:10]
+
+
+def context_phrase(context: str) -> str:
+    """"work" -> " at work", "weekends" -> " (weekends)", "general" -> ""."""
+    if not context or context == "general":
+        return ""
+    if context in PLACE_CONTEXTS:
+        return f" at {context}"
+    return f" ({context})"
+
+
+def topic_title(subject: str, attribute: str) -> str:
+    """A friendly card title, e.g. "Where Richal lives" or "Server A's python version"."""
+    if attribute in TOPICS:
+        title = TOPICS[attribute][0].format(s=subject, sp=possessive(subject))
+    else:
+        title = f"{possessive(subject)} {attribute.replace('_', ' ')}"
+    return title[:1].upper() + title[1:]
+
+
+def sentence(item, now: bool = False) -> str:
+    """Describe a fact or memory as a sentence: "Richal lives in Pune".
+
+    now=True adds "now": "Richal now lives in Pune".
+    """
+    attribute = item.attribute
+    if attribute == "diet" and normalize(item.value).split()[:1] in (["eats"], ["eat"]):
+        template = "{s} {v}"                       # "Richal eats meat"
+    elif attribute in TOPICS:
+        template = TOPICS[attribute][1]
+    else:
+        template = "{sp} {attr} is {v}"            # "Server A's python version is 3.12"
+
+    if now:
+        if " is {v}" in template:
+            template = template.replace(" is {v}", " is now {v}")
+        elif template.startswith("{s} "):
+            template = "{s} now " + template[4:]
+
+    # User text goes in as format() arguments, so braces in it can't break anything.
+    text = template.format(
+        s=item.subject, sp=possessive(item.subject), v=item.value,
+        attr=attribute.replace("_", " "),
+    )
+    return text + context_phrase(item.context)
+
+
+def clean_reason(reason: str) -> str:
+    """Remove the technical fallback note the engine adds when the LLM failed."""
+    return (reason or "").split(" (LLM unavailable")[0].strip()
+
+
+def is_duplicate(new, old) -> bool:
+    """True when two facts say the same value (ignoring case and punctuation)."""
+    return normalize(new.value) == normalize(old.value)
+
+
+def reject_reason(new, old, reason: str = "", engine: str = "rules") -> str:
+    """Explain in a few plain words why `new` was ignored in favour of `old`."""
+    if engine == "llm" and clean_reason(reason):
+        return clean_reason(reason)  # the LLM already wrote plain English
+    if is_duplicate(new, old):
+        return "already known"
+    if is_refinement(new.value, old.value):
+        return f"I already know more detail (“{old.value}”)"
+    if new.valid_from and old.valid_from and day(new.valid_from) < day(old.valid_from):
+        return f"older than what I know (since {friendly_date(old.valid_from)})"
+    if strength(new.confidence, new.source) < strength(old.confidence, old.source) - REJECT_MARGIN:
+        new_trust = SOURCE_TRUST.get(new.source, DEFAULT_TRUST)
+        old_trust = SOURCE_TRUST.get(old.source, DEFAULT_TRUST)
+        if new_trust < old_trust:
+            return f"{who(new.source)} is less reliable than {who(old.source)}"
+        return "less certain than what I already know"
+    return clean_reason(reason) or "it conflicts with what I already know"
+
+
+@dataclass
+class Card:
+    """A big result card: colour, icon, headline and one line of detail."""
+
+    colour: str   # green, blue, red or grey
+    icon: str
+    title: str
+    detail: str
+
+
+def result_card(action: str, new, old=None, reason: str = "", engine: str = "rules") -> Card:
+    """Describe a decision in one friendly card."""
+    if action == ADD or old is None:
+        return Card("green", "✨", f"New: {sentence(new)}.",
+                    "This is the first thing I know about this.")
+    if action == REPLACE:
+        return Card("green", "🔄", f"Updated: {sentence(new, now=True)}.",
+                    f"“{old.value}” is moved to history.")
+    if action == MODIFY:
+        return Card("green", "✏️", f"More detail: {sentence(new)}.",
+                    f"This adds to the earlier “{old.value}”.")
+    if action == COEXIST:
+        return Card("blue", "🤝", f"Kept both: {sentence(new)}.",
+                    f"“{old.value}”{context_phrase(old.context)} is still true too.")
+    # REJECT
+    if is_duplicate(new, old):
+        return Card("grey", "💤", f"Already known: {sentence(old)}.", "Nothing changed.")
+    why = reject_reason(new, old, reason, engine)
+    return Card("red", "🚫", f"Ignored: {sentence(new)}.", f"Why: {why[:1].upper()}{why[1:]}.")
+
+
+@dataclass
+class Line:
+    """One line of a topic's timeline."""
+
+    state: str   # "current", "old" or "rejected"
+    value: str
+    note: str
+
+
+def timeline(history, conflicts_by_new_id: dict, memories_by_id: dict) -> list[Line]:
+    """Turn a topic's history (oldest first) into readable timeline lines."""
+    lines = []
+    for memory in history:
+        value = memory.value + context_phrase(memory.context)
+        from_who = "" if memory.source == "user" else f" · from {who(memory.source)}"
+        start = friendly_date(memory.valid_from)
+
+        if memory.status == ACTIVE:
+            lines.append(Line("current", value, f"since {start}{from_who}"))
+        elif memory.status == SUPERSEDED:
+            if memory.valid_to:
+                note = f"{start} – {friendly_date(memory.valid_to)}"
+            else:
+                note = f"from {start}, more detail added later"
+            lines.append(Line("old", value, note))
+        elif memory.status == REJECTED:
+            conflict = conflicts_by_new_id.get(memory.id)
+            old = memories_by_id.get(conflict.existing_memory_id) if conflict else None
+            why = reject_reason(memory, old, conflict.reason, conflict.engine) if old else "not accepted"
+            lines.append(Line("rejected", value, f"ignored: {why}"))
+    return lines
+
+
+def topics_newest_first(memories) -> list[tuple[str, str]]:
+    """Unique (subject, attribute) pairs, most recently changed topic first.
+
+    `memories` must be newest first (as db.list_memories returns them).
+    """
+    seen = {}
+    for memory in memories:
+        key = (memory.subject.lower(), memory.attribute)
+        if key not in seen:
+            seen[key] = (memory.subject, memory.attribute)
+    return list(seen.values())
+
+
+def graph_dot(memories, conflicts) -> str:
+    """Build a Graphviz picture: one box per memory, grouped by topic, arrows for decisions."""
+    fill = {ACTIVE: "#bbf7d0", SUPERSEDED: "#e5e7eb", REJECTED: "#fecaca"}
+
+    def quote(text: str) -> str:
+        return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+    lines = [
+        "digraph memory {",
+        'rankdir=LR; bgcolor="transparent";',
+        'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, '
+        'color="#9ca3af", fontcolor="#111827"];',
+        'edge [fontname="Helvetica", fontsize=9, color="#9ca3af", fontcolor="#9ca3af"];',
+    ]
+    for index, (subject, attribute) in enumerate(topics_newest_first(memories)):
+        lines.append(f"subgraph cluster_{index} {{")
+        lines.append(f'label={quote(topic_title(subject, attribute))}; '
+                     'fontcolor="#9ca3af"; color="#9ca3af"; style="rounded";')
+        for m in memories:
+            if (m.subject.lower(), m.attribute) == (subject.lower(), attribute):
+                label = m.value + context_phrase(m.context)
+                lines.append(f"m{m.id} [label={quote(label)}, fillcolor=\"{fill[m.status]}\"];")
+        lines.append("}")
+    for c in conflicts:
+        lines.append(f"m{c.new_memory_id} -> m{c.existing_memory_id} "
+                     f"[label={quote(ACTION_VERBS.get(c.decision, ''))}];")
+    lines.append("}")
+    return "\n".join(lines)

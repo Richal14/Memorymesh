@@ -1,0 +1,181 @@
+# MemoryMesh
+
+Conflict-aware long-term memory for AI assistants. Built for the SpectoV SNH'26
+hackathon, challenge **SNH-AI-03**.
+
+The owner is a beginner. Keep code simple, explicit and well commented; prefer
+plain functions and dataclasses over clever abstractions. Explain changes in
+plain language.
+
+## What it does
+
+When a new fact arrives, MemoryMesh compares it with existing memories and
+picks exactly one decision (`ADD` is used when there is nothing to compare with):
+
+| Decision   | Meaning                                                      | Example (existing → new)                                   |
+|------------|--------------------------------------------------------------|------------------------------------------------------------|
+| `ADD`      | Nothing known about this subject + attribute yet.            | (none) → "Lives in Delhi"                                  |
+| `REPLACE`  | New fact supersedes the old one. Old one is closed, not deleted. | "Lives in Delhi" → "Moved to Pune in March 2026"        |
+| `MODIFY`   | New fact refines or adds detail to the old one.              | "Works at Infosys" → "Works at Infosys as a data analyst" |
+| `COEXIST`  | Both can be true at once (different context or scope).       | "Likes tea" → "Drinks coffee at work"                      |
+| `REJECT`   | New fact is weaker than what is known (low confidence, unreliable source, duplicate). | "Is vegetarian" (user, 0.95) → "Eats meat" (guess, 0.3) |
+
+Every memory tracks:
+
+- **Validity window**: `valid_from` / `valid_to` (`NULL` = still true). Replaced
+  facts get `valid_to` set, so history is never lost.
+- **Source**: where it came from (e.g. `user`, `chat_inference`, `document`).
+- **Confidence**: `0.0`–`1.0`.
+- **Context**: the scope it applies to (e.g. `work`, `home`, `general`).
+- **Contradictions**: links between conflicting memories, with the decision and reason.
+
+## Core rule: works with no API key
+
+The rule-based engine is the default and must always work offline. The LLM is
+an optional upgrade:
+
+- If `LLM_API_KEY` is empty, or any LLM call fails or times out
+  (`LLM_TIMEOUT_SECONDS` = 20), fall back to the rule-based decision. Never
+  crash because the LLM is unavailable.
+- The UI shows which engine made each decision (`rules` or `llm`).
+- Tests must not need network access or an API key.
+
+## Tech stack
+
+- Python 3.14 in a local virtual environment (`.venv/`)
+- Streamlit for the UI
+- SQLite via the built-in `sqlite3` module (no ORM)
+- pytest for tests
+- `openai` client pointed at an OpenAI-compatible endpoint (Groq or Gemini)
+- `python-dotenv` to load `.env`
+
+## Layout
+
+```
+app.py                  Streamlit UI, one column, no tabs/sidebar: numbers, ▶ demo,
+                        1. Tell me something, result card, 2. Your memories (topic
+                        cards), 3. Ask; graph / decision log / settings in expanders
+memorymesh/
+  parser.py             Sentence -> Parsed(subject, attribute, value, context, valid_from)
+                        via ordered regex PATTERNS; optional parse_with_llm() fallback
+  phrasing.py           Plain-English wording: topic titles, sentences, result cards,
+                        timelines, reject reasons, Graphviz DOT. Read-only
+  ask.py                answer(conn, question, name): keyword/subject matching over
+                        active memories; optional LLM fallback; based_on_line()
+  models.py             Dataclasses: Fact (input), Memory, Decision, Conflict, AddResult;
+                        decision and status constants
+  rules.py              decide(fact, active_memories) -> Decision. Pure, no database
+  db.py                 All SQL: connect(), insert/find/close memories, log conflicts,
+                        history(), list_topics(), clear_all() (reset button only)
+  engine.py             add_fact(conn, fact): look up, decide, save, log in one transaction
+  llm.py                Optional LLM engine: decide() asks an OpenAI-compatible API,
+                        validates the JSON reply strictly, raises LLMError on any problem
+  config.py             Reads settings from environment / .env (read on each call)
+  demo.py               DEMO_FACTS: 12 facts that trigger every decision type
+tests/
+  conftest.py           Autouse fixture blanks LLM_API_KEY so no test hits a real API
+  test_rules.py         Decision logic, one test per decision type plus edge cases
+  test_engine.py        add_fact() end to end against an in-memory database
+  test_llm.py           LLM reply parsing (FakeClient) and engine fallback to rules
+  test_demo.py          Demo facts still produce their expected decisions (rules engine)
+  test_parser.py        Sentences -> expected subject/attribute/value/context/date
+  test_phrasing.py      Wording, card colours for the whole demo, no jargon on screen
+  test_ask.py           Questions -> answers and "based on" lines; LLM fallback
+  test_app.py           Streamlit AppTest: sentence flow, cards, ask, step-by-step demo,
+                        erase, AI switch + fallback
+pytest.ini              Lets tests import memorymesh from the project root
+.claude/launch.json     Starts the app for Claude's browser preview (port 8501)
+screenshots/            Screenshots of the app (for README / pitch)
+```
+
+### LLM engine (`llm.py`, wired in `engine.choose_decision`)
+
+- Used only when a key is set and `use_llm` is true ("Let AI help" in Settings; default on).
+  Also used (only as a fallback) to parse sentences and answer questions.
+  Never asked for `ADD` (nothing to compare), which saves API calls.
+- `parse_reply` rejects: no/broken JSON, unknown action, `ADD`, a
+  `related_memory_id` that wasn't in the prompt, empty reason, and `REPLACE`
+  with an older fact (would break the timeline).
+- Any exception from the LLM → rules decide, and the reason gets
+  "(LLM unavailable, used rules: ...)". Decisions record `engine` = `llm` or `rules`.
+- Tests fake the client (`FakeClient`) or monkeypatch `llm.decide`; the one
+  "real client" test points at closed local port `127.0.0.1:9`.
+
+### UI notes (`app.py`)
+
+- Goal: a non-technical person understands it in 10 seconds. Never show raw
+  attribute names (`lives_in`), action codes or rule jargon. All wording comes
+  from `phrasing.py`; `tests/test_phrasing.py` checks for jargon.
+- Colours: green = new/updated, blue = kept both, red = ignored, grey = already known.
+- "Who said this?" maps to (source, default confidence): Me → user 0.9,
+  A colleague → colleague 0.8, A website → website 0.7, Unknown → unknown 0.5.
+  Non-`user` sources get `DEFAULT_TRUST` in the rules.
+- Advanced fields override what the parser understood; all three of
+  About/Topic/Value filled in skips parsing entirely.
+- ▶ Play demo uses a SEPARATE database (`demo.db` next to the main one), so it
+  never touches real memories. Facts are added one at a time with "Next fact ▶".
+- User text inside HTML goes through `e()` (html.escape, quote=False).
+- Buttons use `on_click` callbacks so data changes happen before the page
+  redraws (counters stay accurate).
+- The DB connection is cached per path with `@st.cache_resource`. After changing
+  a `memorymesh/` module, restart the app: Streamlit may keep the old module loaded.
+- If you change `DEMO_FACTS` or the rules, update `EXPECTED` in `tests/test_demo.py`
+  and the colour list in `tests/test_phrasing.py`.
+
+Update this section when the structure changes.
+
+## How the rules decide (`rules.py`)
+
+Facts are structured as subject + attribute + value (`Richal`, `lives_in`,
+`Pune`). Only ACTIVE memories with the same subject and attribute are compared.
+First matching rule wins:
+
+1. None found → `ADD`
+2. Same value in the same context (ignoring case/punctuation) → `REJECT` (duplicate)
+3. Only other contexts found → `COEXIST`
+4. New value keeps all old words and adds more (no negation) → `MODIFY`;
+   the reverse (vaguer) → `REJECT`
+5. Attribute is in `MULTI_VALUED_ATTRIBUTES` (likes, skills...) → `COEXIST`
+6. Real contradiction: new fact dated earlier → `REJECT` (outdated); evidence
+   (`confidence × SOURCE_TRUST`) weaker by more than `REJECT_MARGIN` → `REJECT`;
+   otherwise → `REPLACE`
+
+What each decision does to storage (`engine.py`):
+
+- `REPLACE`: old memory → `superseded`, `valid_to` = new fact's `valid_from`.
+- `MODIFY`: old memory → `superseded`, `valid_to` stays `NULL` (still true, just less detailed).
+- `REJECT`: new fact is stored with status `rejected`; old memory untouched.
+- Every decision except `ADD` is logged in `conflicts`.
+
+## Data model (SQLite)
+
+- `memories`: `id`, `subject`, `attribute`, `value`, `text`, `context`, `source`,
+  `confidence`, `valid_from`, `valid_to`, `created_at`, `status`
+  (`active` / `superseded` / `rejected`)
+- `conflicts`: `id`, `new_memory_id`, `existing_memory_id`, `decision`,
+  `reason`, `engine`, `created_at`
+
+Store dates as ISO-8601 text (`2026-11-27T10:00:00`). Always use `?`
+placeholders in SQL, never string formatting.
+
+## Commands (PowerShell, from the project root)
+
+```powershell
+.\.venv\Scripts\Activate.ps1                 # activate the virtual environment
+python -m pip install -r requirements.txt    # install dependencies
+streamlit run app.py                         # start the app at http://localhost:8501
+python -m pytest                             # run all tests
+Copy-Item .env.example .env                  # create local settings (optional)
+```
+
+If activation is blocked, run once:
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+## Conventions
+
+- Comment the *why*, and add a short docstring to every function.
+- Never delete memories; close them with `valid_to` and a status so history is
+  auditable. The only exception is the explicit "Reset database" button (`db.clear_all`).
+- Every decision stores a human-readable `reason`.
+- Add or update a test whenever decision logic changes.
+- Never commit `.env`, API keys or `.db` files.

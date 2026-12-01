@@ -1,0 +1,25 @@
+"""Checks that the demo story still shows off every decision type.
+
+If you change the rules and this test fails, the demo in the app would
+no longer demonstrate what its comments promise.
+"""
+
+from memorymesh import db
+from memorymesh.demo import DEMO_FACTS
+from memorymesh.engine import add_fact
+from memorymesh.models import ADD, COEXIST, MODIFY, REJECT, REPLACE
+
+EXPECTED = [
+    ADD, REPLACE, REJECT,     # lives_in: Delhi, Pune, Mumbai (outdated)
+    ADD, MODIFY,              # works_at
+    ADD, COEXIST,             # drinks: home vs work
+    ADD, REJECT,              # diet: weak guess
+    ADD, COEXIST, REJECT,     # likes: cricket, chess, duplicate
+]
+
+
+def test_demo_produces_expected_decisions():
+    conn = db.connect(":memory:")
+    actions = [add_fact(conn, fact).decision.action for fact in DEMO_FACTS]
+    conn.close()
+    assert actions == EXPECTED

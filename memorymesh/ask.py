@@ -1,0 +1,166 @@
+"""Answer plain-English questions from memory: "Where does Richal live?"
+
+answer() works offline: it finds WHO the question is about (a subject we
+know) and WHAT it asks (an attribute, found from keywords), then reads the
+active memories. If that finds nothing and the LLM is enabled, the LLM gets
+a try, using only the stored memories. It only reads memory, never changes it.
+"""
+
+import json
+import re
+from dataclasses import dataclass, field
+
+from memorymesh import config, db, llm
+from memorymesh.models import ACTIVE, SUPERSEDED, Memory
+from memorymesh.phrasing import friendly_date, sentence, who
+from memorymesh.rules import normalize
+
+# Question keywords -> attribute. Checked in order, first match wins, so
+# "dislike" comes before "like" and "where ... from" before "where".
+KEYWORDS = [
+    ("dislikes", ["dislike", "hate"]),
+    ("hometown", ["from", "hometown", "grew", "born"]),
+    ("works_at", ["work", "job", "employ", "company", "office"]),
+    ("drinks", ["drink", "coffee", "tea"]),
+    ("diet", ["diet", "vegetarian", "vegan", "eat", "meat", "food"]),
+    ("likes", ["like", "love", "enjoy", "hobby", "hobbies", "fun"]),
+    ("speaks", ["speak", "language"]),
+    ("age", ["old", "age"]),
+    ("runs", ["run", "version"]),
+    ("owns", ["own"]),
+    ("lives_in", ["live", "living", "stay", "based", "city", "reside", "where"]),
+]
+KNOWN_ATTRIBUTES = {attribute for attribute, _ in KEYWORDS}
+SELF_WORDS = {"i", "me", "my", "mine", "myself"}
+
+
+@dataclass
+class Answer:
+    """An answer and the memories it was based on."""
+
+    text: str
+    based_on: list[Memory] = field(default_factory=list)
+    engine: str = "rules"
+
+
+def based_on_line(answer: Answer) -> str:
+    """"Based on: you, Mar 2026 · a colleague, Jan 2025"."""
+    if not answer.based_on:
+        return ""
+    parts = [f"{who(m.source)}, {friendly_date(m.valid_from)}" for m in answer.based_on]
+    line = "Based on: " + " · ".join(parts)
+    return line + (" (found by AI)" if answer.engine == "llm" else "")
+
+
+def find_subject(question: str, subjects: list[str], name: str) -> str | None:
+    """Which known subject is the question about? Longest name mentioned wins."""
+    padded = f" {question} "
+    mentioned = [s for s in subjects if normalize(s) and f" {normalize(s)} " in padded]
+    if mentioned:
+        return max(mentioned, key=len)
+    if SELF_WORDS & set(question.split()):
+        for s in subjects:
+            if normalize(s) == normalize(name):
+                return s
+        return name
+    if len(subjects) == 1:
+        return subjects[0]
+    return None
+
+
+def find_attribute(words: list[str], attributes: list[str]) -> str | None:
+    """Which attribute does the question ask about?"""
+    # 1. Custom attributes named in the question ("python version").
+    for attribute in sorted(attributes, key=len, reverse=True):
+        if attribute in KNOWN_ATTRIBUTES:
+            continue
+        parts = [p for p in attribute.split("_") if len(p) > 2]
+        if parts and all(any(w.startswith(p) for w in words) for p in parts):
+            return attribute
+    # 2. Keywords for common attributes.
+    for attribute, keywords in KEYWORDS:
+        if any(w.startswith(k) for w in words for k in keywords):
+            return attribute
+    return None
+
+
+def answer_topic(conn, subject: str, attribute: str) -> Answer | None:
+    """Answer from the active memories of one topic, mentioning the last change."""
+    history = db.history(conn, subject, attribute)
+    active = [m for m in history if m.status == ACTIVE]
+    if not active:
+        return None
+    text = " ".join(sentence(m) + "." for m in active)
+    based_on = list(active)
+    past = [m for m in history if m.status == SUPERSEDED and m.valid_to]
+    if past:
+        last = past[-1]
+        text += f" Before that: {last.value} (until {friendly_date(last.valid_to)})."
+        based_on.append(last)
+    return Answer(text, based_on)
+
+
+def overview(memories: list[Memory], subject: str) -> Answer | None:
+    """Everything currently believed about one subject."""
+    active = [m for m in reversed(memories)
+              if m.status == ACTIVE and normalize(m.subject) == normalize(subject)]
+    if not active:
+        return None
+    return Answer(" ".join(sentence(m) + "." for m in active), active)
+
+
+def answer(conn, question: str, name: str, use_llm: bool = False, client=None) -> Answer:
+    """Answer a question from memory, in plain English."""
+    # Drop "'s" so "Server A's version" mentions the subject "Server A".
+    q = normalize(re.sub(r"['’]s\b", "", question))
+    if not q:
+        return Answer("Please type a question.")
+    memories = db.list_memories(conn)
+    if not memories:
+        return Answer("My memory is empty. Tell me something first!")
+
+    subjects = list({normalize(m.subject): m.subject for m in memories}.values())
+    subject = find_subject(q, subjects, name)
+    result = None
+    if subject:
+        attributes = list({m.attribute for m in memories
+                           if normalize(m.subject) == normalize(subject)})
+        attribute = find_attribute(q.split(), attributes)
+        result = answer_topic(conn, subject, attribute) if attribute else overview(memories, subject)
+
+    if result is None and use_llm:
+        try:
+            result = llm_answer(question, memories, client)
+        except Exception:
+            result = None  # any LLM problem: fall through to the plain answer
+
+    if result:
+        return result
+    if subject is None:
+        return Answer("Who do you mean? I know about: " + ", ".join(subjects) + ".")
+    return Answer(f"I don't know that about {subject} yet.")
+
+
+LLM_PROMPT = """Answer the question using ONLY the memories below. If they don't
+contain the answer, say you don't know. Keep it to one or two short sentences.
+Reply with ONLY a JSON object: {"answer": "...", "memory_ids": [ids you used]}"""
+
+
+def llm_answer(question: str, memories: list[Memory], client=None) -> Answer:
+    """Ask the LLM, giving it only the currently believed memories."""
+    active = [m for m in memories if m.status == ACTIVE]
+    by_id = {m.id: m for m in active}
+    facts = "\n".join(
+        f"#{m.id}: {sentence(m)} (since {friendly_date(m.valid_from)}, said by {who(m.source)})"
+        for m in active
+    )
+    client = client or llm.make_client()
+    reply = llm.ask(client, config.llm_model(), LLM_PROMPT,
+                    f"MEMORIES:\n{facts}\n\nQUESTION: {question}")
+    match = re.search(r"\{.*\}", reply, re.DOTALL)
+    data = json.loads(match.group(0)) if match else {}
+    text = str(data.get("answer") or "").strip()
+    if not text:
+        raise ValueError("LLM gave no answer.")
+    ids = [int(i) for i in data.get("memory_ids") or [] if str(i).isdigit()]
+    return Answer(text, [by_id[i] for i in ids if i in by_id], engine="llm")
