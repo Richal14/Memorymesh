@@ -1,40 +1,44 @@
 # MemoryMesh demo script
 
-A 3-minute live demo for judges, plus the checklist and the backup plan.
-Everything below works **offline, without an AI key**.
+A 3-minute live demo for judges, the checklist before it, and what to do if
+something goes wrong. Everything works **offline, without an AI key**; with a
+key, the AI also reads free-form sentences.
 
 ---
 
-## 1. Before you present (10 minutes before)
+## 1. Pre-demo checklist (10 minutes before)
 
-Run these in PowerShell from the project folder:
+**Running it on your laptop**
 
 ```powershell
 .\.venv\Scripts\python.exe demo_check.py
 ```
 
-All lines must say `[OK  ]`. If one says `[FAIL]`, read its message and fix it first.
+All lines must say `[OK  ]`. Then start the app:
 
 ```powershell
 .\.venv\Scripts\python.exe dev.py --open
 ```
 
-Wait for **`MemoryMesh is READY`**; the browser opens by itself at http://localhost:5173.
+Wait for **`MemoryMesh is READY`**; the browser opens by itself.
 
-Then check by hand:
+**Running it online (the public link)**
 
-- [ ] The background network turns slowly. **This laptop asks for less motion**, so by
-      default it stands still: open **☰ → Settings → Reduce motion** and switch it
-      **off** (the browser remembers it). The animations are the point of the demo.
-- [ ] Want the 8-second intro for the judges? Click the **MemoryMesh logo** (or press
-      **R**) right before you start. It plays in full even if the laptop asks for less
-      motion. Bonus while talking: click empty background to send a ripple of light.
-- [ ] Browser zoom is 100% (`Ctrl+0`), full screen (`F11`), notifications off.
-- [ ] Laptop is charging, and the projector shows the whole page.
-- [ ] A second browser tab has `results.md` open (the backup if anything misbehaves).
-- [ ] **Needed for Compare:** menu **☰ → My memory → ↺ Reset to demo → OK**. Your own
-      memory now holds the demo story, so Compare has something to answer from.
-      Then **☰ → Home** for a clean front page.
+- [ ] **Server awake:** open the link **2 minutes before** you present. If you see
+      "😴 Waking up the server…", wait until the box appears (up to a minute).
+      Type `hi` once to be sure it answers.
+
+**In the app (both ways)**
+
+- [ ] **Reduce motion OFF:** ☰ (top right) → Settings → **Reduce motion** switched
+      off. This laptop asks for less motion, so without this the animations stand still.
+- [ ] **Reset to demo:** ☰ → **My memory** → **↺ Reset to demo** → OK. Compare needs it.
+      Then ☰ → **Home**.
+- [ ] **AI (optional):** with the key in `.env` (or in Render's settings online), the
+      cards say "🤖 Read by AI". Without internet they say "⚙️ Read by the built-in
+      patterns" or "📝 Kept as a note", and everything still works.
+- [ ] Browser zoom 100% (`Ctrl+0`), full screen (`F11`), notifications off, charger in.
+- [ ] Backup tab open with `results.md` and the `screenshots/` folder.
 
 ---
 
@@ -42,23 +46,23 @@ Then check by hand:
 
 | Time | Do this | Say this |
 |---|---|---|
-| **0:00** | Show the front page (just the box). | "AI assistants forget, or worse, they believe the last thing they heard. MemoryMesh is a memory that never gets confused: every new fact is checked against what it already knows." |
-| **0:15** | Menu **☰ → Story mode → ▶ Play the story**. Let it play; don't click anything. | "This is Richal's story, told one fact at a time. Watch the memory decide." |
-| **0:25** | *Fact 2: "moved to Pune".* Point at the strikethrough. | "Delhi isn't deleted; it slides into history with its dates. Nothing is ever lost." |
-| **0:40** | *Fact 3: "old CV says Mumbai".* | "That's old news arriving late. A normal memory would believe it; MemoryMesh sees the date and ignores it." |
-| **0:55** | *Fact 7: "coffee at work".* | "Both are true, so it keeps both, linked." |
-| **1:05** | *Fact 9: "a chat guess".* | "A weak guess contradicts something Richal said directly. It's ignored, with the reason." |
-| **1:20** | *Fact 15: "Server A gets upgraded".* Point at the amber card. | "Facts depend on each other. The library needed Python 3.11; the server just moved to 3.12, so MemoryMesh warns: *Library X may break*." |
-| **1:35** | The summary appears. | "15 facts, every decision explained, nothing deleted." Click **Explore this memory**. |
-| **1:45** | Scroll to **🕰️ Time travel** and drag the slider back to 2025. | "It also knows *when* things were true: in 2025, Richal lived in Delhi." |
-| **2:00** | Menu **☰ → Compare**. The question is already filled in: press **Ask both**. | "Same facts, same question. A normal memory trusts the last thing it heard, which was that old CV, so it says **Mumbai**. MemoryMesh says **Pune**, and remembers Delhi before that." |
-| **2:20** | Scroll down to the two big numbers. | "We didn't just build it, we measured it: the same conflict stories for both memories." *Read the two percentages on screen.* "These numbers come from a test we run, not from a slide." |
-| **2:40** | Point at the *Hard cases* bar. | "And we show where it still fails, like pronouns. That's our honest to-do list." |
-| **2:50** | Menu **☰ → Home**. | "It works offline, explains every decision, and keeps each visitor's memory private. Thank you!" |
+| **0:00** | Click the **MemoryMesh** logo (or press **R**). The intro plays. | "AI assistants remember things about you, but most of them believe the last thing they heard. Watch what happens to a memory that doesn't." |
+| **0:15** | ☰ → **Story mode** → **▶ Play the story**. Press **⏭ Next** on facts you don't talk about. | "This is Richal's story, one fact at a time. For each one, MemoryMesh makes one decision and explains it." |
+| **0:25** | *Fact 2, "I moved to Pune in March 2026".* Point at the crossed-out Delhi. | "Delhi isn't deleted. It moves to history with its dates. Nothing is ever lost." |
+| **0:35** | *Fact 3, the old CV says Mumbai.* | "Old news arriving late. A normal memory would believe it; MemoryMesh checks the date and ignores it, with the reason." |
+| **0:45** | *Fact 7, coffee at work.* | "Tea at home and coffee at work are both true, so it keeps both, linked." |
+| **0:55** | *Fact 9, a guess from a chat.* | "A weak guess contradicts something Richal said directly. The source isn't trusted enough, so it's ignored." |
+| **1:10** | *Fact 15, Server A upgraded.* Point at the amber card. | "Facts depend on each other. Library X needed Python 3.11; the server just moved to 3.12, so MemoryMesh warns: Library X may break." |
+| **1:25** | The summary appears → **Explore this memory**. Drag the **🕰️ Time travel** slider back to 2025. | "It knows *when* things were true. In 2025, Richal lived in Delhi." |
+| **1:45** | ☰ → **Compare** → **Ask both**. | "Same facts, same question. The normal memory says **Mumbai**, the old CV. MemoryMesh says **Pune**, and that it was Delhi before." |
+| **2:05** | Scroll to the two big numbers and the bars. | "We measured it on the same conflict stories for both memories." *Read the two percentages on screen.* "These come from a test we run, not a slide. The last row is the cases we still get wrong, like pronouns: our honest to-do list." |
+| **2:25** | ☰ → **Home**. Type `Riya is kind and lives in Pune`, press Enter. | "It also takes normal sentences. One sentence, two facts, each with a reason." **No internet / no key?** Type `Riya is kind` instead (it's kept as a note), so the next step still shows the contradiction. |
+| **2:40** | Type `Riya is not kind`, press Enter. | "And it catches a contradiction, in plain English." |
+| **2:50** | Click on empty background (a ripple of light). | "Works offline, explains every decision, keeps history, and every visitor's memory is private. Thank you!" |
 
-**If you have more time:** on Home, type a real sentence, e.g.
-`Hey! I moved to Mumbai last week and I work at Infosys now`: the box glides up
-and both facts appear with their cards. Then ask `Where do I live?` in the same box.
+**Extra if there's time:** ask `Where did Richal live in 2025?` on Home; open
+☰ → My memory and point at "from you · 100% sure" (where each fact came from and
+how sure it is) and at the memory graph.
 
 ---
 
@@ -66,19 +70,13 @@ and both facts appear with their cards. Then ask `Where do I live?` in the same 
 
 | Problem | Do this |
 |---|---|
-| The page is empty or says it can't reach the backend | Look at the PowerShell window. If it closed, run `.\.venv\Scripts\python.exe dev.py --open` again. |
-| `Port 8765 is already in use` | MemoryMesh is already running in another window: use that one, or close it and start again. |
-| Animations don't move | **☰ → Settings → Reduce motion: off.** |
-| The intro is taking too long | **Skip intro ›** (top right) or press **Esc**. |
+| "😴 Waking up the server…" (online) | Normal after 15 quiet minutes. Wait up to a minute. |
+| The page says it can't reach the backend (laptop) | Look at the PowerShell window. If it closed, run `.\.venv\Scripts\python.exe dev.py --open` again. |
+| `Port 8765 is already in use` | MemoryMesh is already running in another window: use that one. |
+| Animations don't move | ☰ → Settings → **Reduce motion: off**. |
+| The intro is taking too long | **Skip intro ›** (top right) or **Esc**. |
 | Story mode paused by itself | It pauses when you switch windows. Press **▶ Play**. |
-| The memory got messy during questions | **☰ → My memory → ↺ Reset to demo** restores the full story in one click. |
-| Compare says it knows nothing | Your memory is empty: **☰ → My memory → ↺ Reset to demo**, then ask again. |
-| The web app won't start at all | Backup app: `.\.venv\Scripts\python.exe -m streamlit run app.py` and use **▶ Play demo** there. |
+| Compare says it doesn't know | ☰ → My memory → **↺ Reset to demo**, then ask again. |
+| The memory got messy | ☰ → My memory → **↺ Reset to demo**: the whole story back in one click. |
+| No internet / the AI is slow | Nothing to do: it falls back to the built-in patterns by itself. |
 | Nothing works (laptop, projector) | Show `results.md` and the `screenshots/` folder. |
-
----
-
-## 4. Rehearsal log
-
-The full demo was run 3 times end to end before writing this script (see
-`CLAUDE.md` → *Bulletproof demo*). Problems found and fixed are listed there.

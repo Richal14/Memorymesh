@@ -88,8 +88,11 @@ function NowChip({ line, event }) {
           transition={{ duration: 0.8, ease: 'easeOut' }}
         />
       </div>
+      {/* When it became true · who said it (provenance) · how sure we are (confidence). */}
       <div className="mt-1 text-xs text-muted">
         {line.note}
+        {line.who && <span> · from {line.who}</span>}
+        <span> · {Math.round(certainty * 100)}% sure</span>
         {confirmations > 0 && <span className="ml-1 text-muted">· confirmed {confirmations + 1}×</span>}
       </div>
       {/* Dependencies: what this fact relies on, and a warning if that changed. */}
@@ -155,7 +158,7 @@ function HistoryItem({ line }) {
     >
       <span className="absolute left-0 top-[0.55em] h-2 w-2 rounded-full bg-known/70" />
       <span className="font-semibold text-known line-through decoration-2">{line.value}</span>
-      <span className="text-xs text-muted/70">{line.note}</span>
+      <span className="text-xs text-muted/70">{line.note}{line.who && ` · from ${line.who}`}</span>
     </motion.li>
   )
 }
