@@ -72,7 +72,9 @@ function Turn({ turn, topics, event, reduced }) {
   )
 }
 
-export default function Home({ turn, topics, event, onSend, busy, inputRef, reduced, starting, error }) {
+export default function Home({
+  turn, topics, event, onSend, busy, inputRef, reduced, starting, error, onReplay, showTip = false,
+}) {
   const asked = turn !== null
 
   return (
@@ -88,8 +90,26 @@ export default function Home({ turn, topics, event, onSend, busy, inputRef, redu
               animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
               exit={{ opacity: 0, y: -24, transition: { duration: 0.25 } }}
               transition={{ delay: 0.9, duration: 0.9 }}>
-              <h1 className="title-glow text-5xl font-bold tracking-tight sm:text-7xl">MemoryMesh</h1>
+              {/* The logo is also the "replay the intro" button: it glows brighter on
+                  hover and shows a small "↻ Replay" tooltip (index.css .logo-button). */}
+              <h1 className="text-5xl font-bold tracking-tight sm:text-7xl">
+                <button type="button" onClick={onReplay} aria-label="MemoryMesh: replay the intro"
+                  className="logo-button title-glow relative cursor-pointer rounded-2xl px-2">
+                  MemoryMesh
+                  <span aria-hidden className="logo-tooltip">↻ Replay</span>
+                </button>
+              </h1>
               <p className="mt-3 text-lg text-muted sm:text-xl">Tell me something. I'll keep it up to date.</p>
+              {/* Shown once per browser, right after the first intro. */}
+              <AnimatePresence>
+                {showTip && (
+                  <motion.p key="tip" role="status" className="mt-3 text-sm text-glow/80"
+                    initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                    transition={{ duration: 0.5 }}>
+                    Tip: click the logo to replay
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </motion.header>
           )}
         </AnimatePresence>
@@ -115,6 +135,14 @@ export default function Home({ turn, topics, event, onSend, busy, inputRef, redu
           </motion.section>
         )}
       </div>
+
+      {/* "↻ Replay intro": small, see-through, with a soft pulse every few
+          seconds (index.css .replay-pill). On phones only the icon shows. */}
+      <button type="button" onClick={onReplay} aria-label="Replay the intro" title="Replay the intro (R)"
+        className="replay-pill fixed bottom-4 right-4 z-30 flex items-center gap-1.5 rounded-full border border-sea/25 bg-panel/60 px-3 py-2 text-sm text-muted backdrop-blur transition-colors hover:border-sea/60 hover:text-head sm:bottom-6 sm:right-6">
+        <span aria-hidden className="text-base leading-none">↻</span>
+        <span className="hidden sm:inline">Replay intro</span>
+      </button>
     </LayoutGroup>
   )
 }

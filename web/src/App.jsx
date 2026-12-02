@@ -71,6 +71,7 @@ function useReducedMotion() {
 // The intro plays on the first visit in each browser session. For screenshots,
 // "?intro=3" shows the intro standing still at 3 seconds.
 const INTRO_KEY = 'mm-intro-seen'
+const TIP_KEY = 'mm-replay-tip' // localStorage: the "click the logo" tip was shown
 const FREEZE_AT = (() => {
   const value = new URLSearchParams(window.location.search).get('intro')
   return value !== null && value !== '' && !Number.isNaN(Number(value)) ? Number(value) : null
@@ -116,6 +117,10 @@ export default function App() {
   const [reduced, toggleReduced] = useReducedMotion()
   const [introPlaying, setIntroPlaying] = useState(introNeeded)
   const [introKey, setIntroKey] = useState(0) // a new number restarts the intro
+  const [introForced, setIntroForced] = useState(false) // a replay plays in full motion
+  const [showTip, setShowTip] = useState(false) // "Tip: click the logo to replay"
+  // The intro's own motion: reduced like everything else, unless replayed by hand.
+  const introReduced = reduced && !introForced
   const inputRef = useRef(null)
   const landFlight = useRef(() => {})
 
@@ -547,15 +552,44 @@ export default function App() {
   function endIntro() {
     setIntroPlaying(false)
     try { sessionStorage.setItem(INTRO_KEY, '1') } catch { /* not important */ }
+    // A replay forced full motion: keep it until the ball has shrunk (1.2 s),
+    // then go back to the still version this device asks for.
+    setTimeout(() => setIntroForced(false), 1500)
     setTimeout(() => document.querySelector('#composer input')?.focus(), 1300)
+    // The very first time in this browser: a 4-second tip about the logo.
+    let tipSeen = true
+    try { tipSeen = !!localStorage.getItem(TIP_KEY); localStorage.setItem(TIP_KEY, '1') } catch { /* skip the tip */ }
+    if (!tipSeen) {
+      setTimeout(() => setShowTip(true), 1400) // once the app has faded in
+      setTimeout(() => setShowTip(false), 1400 + 4000)
+    }
   }
 
-  // "Replay intro" (menu and About page).
+  // Replay the intro: the logo, the corner pill, the R key, the menu and About.
+  // The person asked for it, so it plays in full even when the device asks
+  // for reduced motion.
   function replayIntro() {
+    if (introPlaying) return
     window.scrollTo({ top: 0 })
+    setShowTip(false)
+    setIntroForced(true)
     setIntroKey((k) => k + 1)
     setIntroPlaying(true)
   }
+
+  // R replays the intro, unless you're typing (or holding Ctrl/Alt/⌘).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'r' && e.key !== 'R') return
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
+      const el = e.target
+      if (el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return
+      if (introPlaying || story) return
+      replayIntro()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }) // re-subscribes each render, so it always sees the latest state
 
   function go(id) {
     // "Home" while already home: start afresh (the box glides back to the middle).
@@ -639,7 +673,8 @@ export default function App() {
       default:
         return (
           <Home turn={turn} topics={topics} event={event} onSend={sendMessage} busy={busy}
-            inputRef={inputRef} reduced={reduced} starting={starting} error={error} />
+            inputRef={inputRef} reduced={reduced} starting={starting} error={error}
+            onReplay={replayIntro} showTip={showTip} />
         )
     }
   }
@@ -651,9 +686,9 @@ export default function App() {
         Skip to the message box
       </a>
       <NeuralMesh intro={introPlaying} introKey={introKey} freezeAt={FREEZE_AT}
-        thinking={thinking} reduced={reduced} />
+        thinking={thinking} reduced={introReduced} interactive={page === 'home' && !introPlaying} />
       <AnimatePresence>
-        {introPlaying && <Intro key={introKey} reduced={reduced} frozen={FREEZE_AT !== null} onDone={endIntro} />}
+        {introPlaying && <Intro key={introKey} reduced={introReduced} frozen={FREEZE_AT !== null} onDone={endIntro} />}
       </AnimatePresence>
       <FlyingFact flight={flight} onDone={() => landFlight.current()} />
       {!introPlaying && (

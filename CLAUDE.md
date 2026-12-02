@@ -183,8 +183,23 @@ benchmark_results.json  Benchmark scores the test compares against
   #FF5C7A), `known` (grey), `review` (amber). Glows are soft (`glow()` ≈60% strength).
   Never use raw `text-white`: `text-head` / `text-muted`.
 - Home (front page) shows ONLY: ☰ menu icon, "MemoryMesh" (`.title-glow`), one line,
-  the `Composer` box and 3 example chips. No stats, tabs, compare or benchmark there.
-  Settings (Reduce motion switch, Replay intro) live INSIDE the ☰ menu, not on the page.
+  the `Composer` box, 3 example chips and the small "↻ Replay intro" pill (bottom
+  right, `.replay-pill` soft pulse every 4.5 s; icon only on phones). No stats, tabs,
+  compare or benchmark there. Settings (Reduce motion, Replay intro) are in the ☰ menu.
+- Replaying the intro, five ways: the logo (`.logo-button`: brighter glow + "↻ Replay"
+  tooltip on hover/focus), the pill, the R key (ignored while typing in a field, with
+  Ctrl/Alt/⌘, during the intro or Story mode), ☰ → Replay intro, About → Replay.
+  A replay is asked for, so it plays in FULL motion even when reduce motion is on
+  (`introForced`; kept 1.5 s after the end so the shrink still animates).
+- After the very first intro in a browser: "Tip: click the logo to replay" under the
+  title for 4 s (localStorage `mm-replay-tip`, then never again).
+- Home only (`interactive`): dots within 140 px of the cursor ease away (max 26 px) and
+  drift back; a pointerdown on EMPTY background (not a button, link, field, label,
+  form, nav, [role], .glass or .composer) → a ring + a wave of pulses spreading 4
+  link-steps by BFS from the nearest dot. Taps do the same. Listeners are passive, so
+  typing, scrolling and clicking are never delayed. Not in reduce motion.
+- Hidden browser pane / background tab = 0 animation frames: test motion in a visible
+  tab (the preview pane must be shown).
 - Send → `POST /chat` (`service.chat`): statements go through `extract_facts` and are
   remembered in order; the LAST question is answered. App keeps ONE `turn` (the last
   message + reply; not saved). Home: title exits, the box (one `motion.div layout`)
@@ -199,7 +214,7 @@ benchmark_results.json  Benchmark scores the test compares against
   dimmer) → pulses from 6.5 s → `OUTRO` 1.2 s shrink. `Intro.jsx` = the HTML title,
   tagline and "Skip intro" (Esc too); it reads `introClock.t` (meshBus) so words and
   drawing stay in sync and both pause with the tab. App is `inert` + invisible during
-  the intro, then fades in; focus goes to the box. ☰ → Replay intro, About → Replay.
+  the intro, then fades in; focus goes to the box. Replays: see "Replaying the intro".
 - `?intro=3` freezes the intro at 3 s (for screenshots). Canvas: `pointer-events-none`,
   DPR ≤ 2, rAF stopped while `document.hidden`. Measured 60 fps in the preview.
 - The mesh is part of the product (lib/meshBus.js): `play()` calls `meshAdd` (a new dot

@@ -33,6 +33,9 @@ const COUNT = 100 // dots in the ball
 const MAX_DOTS = 170 // facts add dots; beyond this, a dot just flashes instead
 const LINK = 0.48 // dots closer than this (ball radius = 1) are linked
 const BG_ALPHA = 0.5 // the background is faint, so it never distracts
+const PUSH_RADIUS = 140 // pixels around the cursor that dots move away from
+const PUSH_DISTANCE = 26 // how far (pixels) a dot right under the cursor moves
+const RIPPLE_RINGS = 4 // how many link-steps a click ripple spreads
 const SEA = '30, 200, 224' // #1EC8E0 as "r, g, b" for rgba()
 const GLOW = '170, 245, 255' // #AAF5FF
 const BAD = '255, 92, 122' // #FF5C7A
@@ -79,6 +82,8 @@ function makeDot(spherePoint, aspect) {
     flash: 0,
     joinFrom: null, // a new fact: the screen point it flies in from
     born: 0,
+    ox: 0, // how far the cursor pushes it right now (screen pixels)
+    oy: 0,
   }
 }
 
@@ -108,7 +113,12 @@ function route(neighbours, from, to) {
   return path
 }
 
-export default function NeuralMesh({ intro = false, introKey = 0, reduced = false, thinking = false, freezeAt = null }) {
+export default function NeuralMesh({
+  intro = false, introKey = 0, reduced = false, thinking = false, freezeAt = null, interactive = false,
+}) {
+  // interactive: the home page, where dots move away from the cursor and a click ripples.
+  const interactiveRef = useRef(interactive)
+  interactiveRef.current = interactive
   const canvasRef = useRef(null)
   const introRef = useRef(intro)
   introRef.current = intro
@@ -138,6 +148,8 @@ export default function NeuralMesh({ intro = false, introKey = 0, reduced = fals
       pulses: [], // { path, hop, k, target }
       beams: [], // { dot, x, y, life }: the last stretch of a pulse to the answer
       sparks: [], // red sparks of an ignored fact
+      rings: [], // the expanding circle where you clicked
+      pointer: { x: 0, y: 0, on: false }, // the mouse (or finger), for the push
       nextAmbient: 0,
     }
 
@@ -212,6 +224,24 @@ export default function NeuralMesh({ intro = false, introKey = 0, reduced = fals
         const scale = 2.8 / (2.8 - z)
         let x = cx + p[0] * radius * scale
         let y = cy + p[1] * radius * scale
+        // Home page: dots near the cursor lean away from it, then drift back
+        // (each dot eases towards its push, so it moves smoothly both ways).
+        let pushX = 0
+        let pushY = 0
+        if (interactiveRef.current && S.pointer.on) {
+          const dx = x - S.pointer.x
+          const dy = y - S.pointer.y
+          const d = Math.hypot(dx, dy)
+          if (d < PUSH_RADIUS && d > 0.001) {
+            const strength = (1 - d / PUSH_RADIUS) ** 2 * PUSH_DISTANCE
+            pushX = (dx / d) * strength
+            pushY = (dy / d) * strength
+          }
+        }
+        dot.ox += (pushX - dot.ox) * 0.12
+        dot.oy += (pushY - dot.oy) * 0.12
+        x += dot.ox
+        y += dot.oy
         // A new fact's dot flies in from where it was told.
         if (dot.joinFrom) {
           const k = ease(clamp((S.clock - dot.born) / 0.9))
@@ -285,9 +315,10 @@ export default function NeuralMesh({ intro = false, introKey = 0, reduced = fals
         const b = S.screen[pulse.path[pulse.hop + 1]]
         const x = lerp(a.x, b.x, pulse.k)
         const y = lerp(a.y, b.y, pulse.k)
-        // Pulses to an answer are bright; the background's own ones stay faint.
-        const size = (pulse.target ? 10 : 7) * px
-        ctx.globalAlpha = pulse.target ? 0.95 : Math.min(1, fade * 0.9)
+        // Pulses to an answer (or from your click) are bright; the background's own stay faint.
+        const bright = pulse.target || pulse.bright
+        const size = (bright ? 10 : 7) * px
+        ctx.globalAlpha = bright ? 0.95 : Math.min(1, fade * 0.9)
         ctx.drawImage(sprites.glow, x - size, y - size, size * 2, size * 2)
         ctx.globalAlpha = 1
       })
@@ -303,6 +334,16 @@ export default function NeuralMesh({ intro = false, introKey = 0, reduced = fals
         ctx.beginPath()
         ctx.moveTo(from.x, from.y)
         ctx.lineTo(beam.x, beam.y)
+        ctx.stroke()
+        ctx.lineWidth = 1
+      })
+
+      // The ring where you clicked: grows and fades.
+      S.rings.forEach((ring) => {
+        ctx.strokeStyle = `rgba(${GLOW}, ${0.5 * ring.life})`
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.arc(ring.x, ring.y, 8 + (1 - ring.life) * 70, 0, Math.PI * 2)
         ctx.stroke()
         ctx.lineWidth = 1
       })
@@ -375,6 +416,57 @@ export default function NeuralMesh({ intro = false, introKey = 0, reduced = fals
         s.life -= dt * 1.1
       })
       S.sparks = S.sparks.filter((s) => s.life > 0)
+      S.rings.forEach((r) => { r.life -= dt * 1.5 })
+      S.rings = S.rings.filter((r) => r.life > 0)
+    }
+
+    // A click on empty background: light spreads out through the network from
+    // the dot nearest the click, one ring of neighbours after another.
+    function ripple(at) {
+      if (!S.screen.length) return
+      S.rings.push({ x: at.x, y: at.y, life: 1 })
+      let start = 0
+      let best = Infinity
+      S.screen.forEach((p, i) => {
+        const d = Math.hypot(p.x - at.x, p.y - at.y) * (p.depth > 0.4 ? 1 : 2.5)
+        if (d < best) { best = d; start = i }
+      })
+      S.dots[start].flash = 1
+      // Breadth-first: level 1 = neighbours, level 2 = their neighbours, …
+      const level = new Map([[start, 0]])
+      const queue = [start]
+      while (queue.length) {
+        const here = queue.shift()
+        const next = level.get(here) + 1
+        if (next > RIPPLE_RINGS) continue
+        for (const n of S.neighbours[here] || []) {
+          if (!level.has(n)) {
+            level.set(n, next)
+            queue.push(n)
+            // One pulse per link, leaving when the wave reaches `here`.
+            S.pulses.push({ path: [here, n], hop: 0, k: -(next - 1) * 0.9, speed: 4, bright: true, target: null })
+          }
+        }
+      }
+    }
+
+    // Is this spot "empty background"? Not a button, link, field, card or menu.
+    const BUSY_SPOT = 'button, a, input, select, textarea, label, form, nav, [role], .glass, .composer'
+    function onPointerMove(e) {
+      S.pointer = { x: e.clientX, y: e.clientY, on: true }
+    }
+    function onPointerLeave() {
+      S.pointer.on = false
+    }
+    function onPointerDown(e) {
+      if (!interactiveRef.current || reduced) return
+      if (e.target instanceof Element && e.target.closest(BUSY_SPOT)) return
+      ripple({ x: e.clientX, y: e.clientY })
+      // Fingers don't hover: let the push follow a tap only while touching.
+      if (e.pointerType !== 'mouse') S.pointer = { x: e.clientX, y: e.clientY, on: true }
+    }
+    function onPointerUp(e) {
+      if (e.pointerType !== 'mouse') S.pointer.on = false
     }
 
     // ---- What the app tells us (meshBus) ----------------------------------------
@@ -457,6 +549,12 @@ export default function NeuralMesh({ intro = false, introKey = 0, reduced = fals
     }
     window.addEventListener('resize', onResize)
     document.addEventListener('visibilitychange', onVisibility)
+    // "passive": these only watch; they never delay scrolling, clicking or typing.
+    window.addEventListener('pointermove', onPointerMove, { passive: true })
+    window.addEventListener('pointerdown', onPointerDown, { passive: true })
+    window.addEventListener('pointerup', onPointerUp, { passive: true })
+    document.documentElement.addEventListener('pointerleave', onPointerLeave)
+    window.addEventListener('blur', onPointerLeave)
     const stopListening = onMeshEvent(onEvent)
     redrawRef.current = stillDraw
     if (reduced) stillDraw()
@@ -467,6 +565,11 @@ export default function NeuralMesh({ intro = false, introKey = 0, reduced = fals
       redrawRef.current = () => {}
       window.removeEventListener('resize', onResize)
       document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointerup', onPointerUp)
+      document.documentElement.removeEventListener('pointerleave', onPointerLeave)
+      window.removeEventListener('blur', onPointerLeave)
       stopListening()
     }
   }, [reduced, introKey, freezeAt])

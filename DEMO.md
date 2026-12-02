@@ -26,8 +26,9 @@ Then check by hand:
 - [ ] The background network turns slowly. **This laptop asks for less motion**, so by
       default it stands still: open **☰ → Settings → Reduce motion** and switch it
       **off** (the browser remembers it). The animations are the point of the demo.
-- [ ] Want the 8-second intro for the judges? **☰ → Replay intro** right before you
-      start (it plays by itself only on the first visit in a browser session).
+- [ ] Want the 8-second intro for the judges? Click the **MemoryMesh logo** (or press
+      **R**) right before you start. It plays in full even if the laptop asks for less
+      motion. Bonus while talking: click empty background to send a ripple of light.
 - [ ] Browser zoom is 100% (`Ctrl+0`), full screen (`F11`), notifications off.
 - [ ] Laptop is charging, and the projector shows the whole page.
 - [ ] A second browser tab has `results.md` open (the backup if anything misbehaves).
