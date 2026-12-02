@@ -51,11 +51,67 @@ MULTI_VALUED_ATTRIBUTES = {
     "likes", "dislikes", "hobby", "hobbies", "interest", "interests",
     "skill", "skills", "speaks", "language", "languages",
     "friend", "friends", "owns", "allergic_to",
+    "description",  # "Riya is kind" and "Riya is a doctor" are both true
 }
 
 # Words that flip a meaning. "not vegetarian" contains the word "vegetarian",
 # but it is the opposite, not a more detailed version.
 NEGATION_WORDS = {"not", "no", "never", "non", "isn't", "doesn't", "don't", "without"}
+
+# ---------------------------------------------------------------------------
+# Notes: sentences that didn't fit any fact pattern are kept as they were
+# typed (attribute "note"). They are compared word by word with older notes.
+# ---------------------------------------------------------------------------
+NOTE = "note"
+
+# Small words that don't change what a note is about.
+STOP_WORDS = {
+    "a", "an", "the", "is", "are", "am", "was", "were", "be", "been", "being",
+    "i", "me", "my", "we", "our", "to", "of", "and", "or", "in", "on", "at", "for",
+    "very", "really", "so", "just", "quite", "too", "also", "it", "this", "that",
+    "has", "have", "had", "does", "do", "did", "can", "will", "would", "should",
+}
+
+# Word pairs that say opposite things: "Riya is a good girl" vs "a bad girl".
+OPPOSITES = {frozenset(pair) for pair in [
+    ("good", "bad"), ("kind", "rude"), ("kind", "mean"), ("happy", "sad"),
+    ("true", "false"), ("open", "closed"), ("alive", "dead"), ("married", "single"),
+    ("rich", "poor"), ("big", "small"), ("hot", "cold"), ("early", "late"),
+    ("tall", "short"), ("young", "old"), ("easy", "hard"), ("love", "hate"),
+    ("loves", "hates"), ("likes", "dislikes"),
+    ("honest", "dishonest"), ("friendly", "unfriendly"), ("safe", "unsafe"),
+]}
+
+
+def note_words(text: str) -> tuple[set[str], bool]:
+    """A note's meaningful words, and whether it is negated.
+
+    "Riya isn't kind" -> ({"riya", "kind"}, True)
+    """
+    text = normalize(text)
+    text = re.sub(r"n't\b", " not", text).replace("cannot", "can not")
+    all_words = set(text.split())
+    negated = bool(all_words & NEGATION_WORDS)
+    return all_words - STOP_WORDS - NEGATION_WORDS, negated
+
+
+def opposite(old_text: str, new_text: str) -> str | None:
+    """If two notes say opposite things, a short explanation of how; else None.
+
+    Opposite = the same words, but one is negated ("kind" / "not kind"), or the
+    only difference is a pair of opposite words ("good" / "bad").
+    """
+    old_words, old_negated = note_words(old_text)
+    new_words, new_negated = note_words(new_text)
+    if old_words == new_words and old_negated != new_negated:
+        return "one of them says “not”"
+    only_old = old_words - new_words
+    only_new = new_words - old_words
+    if old_negated == new_negated and len(only_old) == 1 and len(only_new) == 1:
+        pair = frozenset(only_old | only_new)
+        if pair in OPPOSITES:
+            return f"“{next(iter(only_old))}” and “{next(iter(only_new))}” are opposites"
+    return None
 
 
 def normalize(text: str) -> str:
@@ -128,6 +184,10 @@ def decide(fact: Fact, existing: list[Memory]) -> Decision:
                 memory.id,
             )
 
+    # Notes are compared by their words (see decide_note).
+    if fact.attribute == NOTE:
+        return decide_note(fact, same_context or existing, who)
+
     # Rule 3: only other contexts are known, so both facts can be true.
     if not same_context:
         other = other_context[0]
@@ -168,12 +228,56 @@ def decide(fact: Fact, existing: list[Memory]) -> Decision:
 
     # Rule 6: a real contradiction. Compare against the most recent memory.
     current = max(same_context, key=lambda m: m.valid_from)
+    return settle_contradiction(fact, current, who)
 
+
+def decide_note(fact: Fact, notes: list[Memory], who: str) -> Decision:
+    """Compare a new note with the older notes about the same subject, by their words.
+
+    - the same words                       -> REJECT (duplicate)
+    - opposite ("not", or good / bad)      -> a contradiction: like rule 6
+    - the same words plus more             -> MODIFY; fewer words -> REJECT
+    - anything else                        -> COEXIST (different notes can all be true)
+    """
+    new_words, new_negated = note_words(fact.value)
+    for note in notes:
+        old_words, old_negated = note_words(note.value)
+        if old_words == new_words and old_negated == new_negated:
+            return Decision(REJECT, f"Duplicate: note #{note.id} already says "
+                                    f"'{note.value}' in other words.", note.id)
+    for note in notes:
+        how = opposite(note.value, fact.value)
+        if how:
+            return settle_contradiction(
+                fact, note, who, f"Contradicts note #{note.id} ('{note.value}'): {how}. ")
+    for note in notes:
+        old_words, old_negated = note_words(note.value)
+        if old_negated == new_negated and old_words < new_words:
+            return Decision(MODIFY, f"Adds detail to note #{note.id}: '{note.value}' -> "
+                                    f"'{fact.value}'.", note.id)
+        if old_negated == new_negated and new_words < old_words:
+            return Decision(REJECT, f"Less detailed than note #{note.id} ('{note.value}'), "
+                                    f"which already covers it.", note.id)
+    # Nothing contradicts it: keep it next to the most similar older note.
+    def overlap(note):
+        old_words, _ = note_words(note.value)
+        return len(old_words & new_words) / max(1, len(old_words | new_words))
+    closest = max(notes, key=overlap)
+    return Decision(COEXIST, f"A different note from #{closest.id} ('{closest.value}'); "
+                             f"nothing in it contradicts the older notes.", closest.id)
+
+
+def settle_contradiction(fact: Fact, current: Memory, who: str, prefix: str = "") -> Decision:
+    """Two things can't both be true: decide which one to believe.
+
+    Outdated or clearly weaker evidence -> REJECT the new one; otherwise the
+    newer information wins (REPLACE). `prefix` explains the conflict (notes).
+    """
     # 6a: the new fact describes an earlier time than what we already know.
     if fact.valid_from and day(fact.valid_from) < day(current.valid_from):
         return Decision(
             REJECT,
-            f"Outdated: this fact is from {day(fact.valid_from)}, but memory "
+            f"{prefix}Outdated: this fact is from {day(fact.valid_from)}, but memory "
             f"#{current.id} ('{current.value}') is from {day(current.valid_from)}.",
             current.id,
         )
@@ -184,7 +288,7 @@ def decide(fact: Fact, existing: list[Memory]) -> Decision:
     if new_strength < old_strength - REJECT_MARGIN:
         return Decision(
             REJECT,
-            f"Weaker evidence: new fact scores {new_strength:.2f} "
+            f"{prefix}Weaker evidence: new fact scores {new_strength:.2f} "
             f"({fact.source}, confidence {fact.confidence:.2f}) vs "
             f"{old_strength:.2f} for memory #{current.id} ('{current.value}').",
             current.id,
@@ -193,7 +297,7 @@ def decide(fact: Fact, existing: list[Memory]) -> Decision:
     # 6c: newer, comparably trustworthy information wins.
     return Decision(
         REPLACE,
-        f"Newer information: {who} changed from '{current.value}' to "
+        f"{prefix}Newer information: {who} changed from '{current.value}' to "
         f"'{fact.value}'. Memory #{current.id} is closed, not deleted.",
         current.id,
     )

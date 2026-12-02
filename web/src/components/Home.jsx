@@ -58,14 +58,14 @@ function Turn({ turn, topics, event, reduced }) {
       {turn.answer && <AnswerBubble answer={turn.answer} instant={reduced} />}
 
       {turn.notUnderstood?.map((item) => (
-        <p key={item.text} className="px-2 text-muted">🤔 “{item.text}”: {item.reason}</p>
+        <p key={item.text} className="px-2 text-muted">💬 “{item.text}”: {item.reason}</p>
       ))}
       {nothing && (
         <p className="px-2 text-muted">I didn't find a fact there. Try something like “I live in Pune”.</p>
       )}
       {turn.results?.length > 0 && (
         <p className="px-2 text-xs text-muted/70">
-          decided by {turn.results.some((r) => r.decision.engine === 'llm') ? 'AI' : 'built-in rules'}
+          conflicts decided by {turn.results.some((r) => r.decision.engine === 'llm') ? 'AI' : 'built-in rules'}
         </p>
       )}
     </div>

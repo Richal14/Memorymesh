@@ -164,6 +164,8 @@ class FactResult(BaseModel):
     topic: TopicOut
     warnings: list[WarningOut] = Field(default_factory=list,
                                        description="Dependency warnings raised by this fact.")
+    understood_by: str | None = Field(None, description="Chat only: ai, rules or note.")
+    read_by: str | None = Field(None, description="Chat only: how it was understood, in words.")
 
 
 class ReviewOut(BaseModel):
@@ -212,7 +214,8 @@ class NotUnderstoodOut(BaseModel):
 class ChatOut(BaseModel):
     results: list[FactResult] = Field(description="One result per fact found, in order.")
     answer: AskOut | None = Field(None, description="The answer, if the message asked something.")
-    not_understood: list[NotUnderstoodOut] = Field(description="Parts that weren't facts, with why.")
+    not_understood: list[NotUnderstoodOut] = Field(
+        description="Parts that were NOT stored (greetings, filler), with why.")
     question: str | None = Field(None, description="The question that was answered, if any.")
 
 

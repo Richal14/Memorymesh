@@ -32,6 +32,10 @@ TOPICS = {
     # Dependency facts ("Library X needs Python 3.11 on Server A").
     "requires": ("What {s} needs", "{s} needs {v}"),
     "depends_on": ("What {s} depends on", "{s} depends on {v}"),
+    # What someone is like (the AI reader uses this): "Riya is kind".
+    "description": ("What {s} is like", "{s} is {v}"),
+    # Notes: sentences kept exactly as typed (see notes.py).
+    "note": ("Notes about {s}", "“{v}”"),
 }
 
 # Past tense, for questions about an earlier date ("Where did Richal live in 2025?").
@@ -50,6 +54,8 @@ PAST = {
     "allergic_to": "{s} was allergic to {v}",
     "requires": "{s} needed {v}",
     "depends_on": "{s} depended on {v}",
+    "description": "{s} was {v}",
+    "note": "“{v}”",
 }
 
 # Who said it, in words. Anything not listed is shown with underscores removed.
@@ -185,8 +191,32 @@ class Card:
     detail: str
 
 
+def note_card(action: str, new, old=None, reason: str = "", engine: str = "rules") -> Card:
+    """The result card for a note (a sentence kept as typed): what was stored and why."""
+    said = f"“{new.value}”"
+    if action == ADD or old is None:
+        return Card("green", "📝", f"Noted: {said}.",
+                    "No fact pattern fitted, so I kept your words as a note. "
+                    "I'll compare it with your future notes.")
+    if action == REPLACE:
+        return Card("green", "🔄", f"Updated note: {said}.",
+                    f"It contradicts the older note “{old.value}”, which moved to history.")
+    if action == MODIFY:
+        return Card("green", "✏️", f"More detail: {said}.",
+                    f"This adds to the earlier note “{old.value}”.")
+    if action == COEXIST:
+        return Card("blue", "📝", f"Noted: {said}.",
+                    f"Kept next to the note “{old.value}”: they don't contradict each other.")
+    if is_duplicate(new, old) or "Duplicate" in (reason or ""):
+        return Card("grey", "💤", f"Already noted: “{old.value}”.", "Same words as before; nothing changed.")
+    why = reject_reason(new, old, reason, engine)
+    return Card("red", "🚫", f"Ignored: {said}.", f"Why: {why[:1].upper()}{why[1:]}.")
+
+
 def result_card(action: str, new, old=None, reason: str = "", engine: str = "rules") -> Card:
     """Describe a decision in one friendly card."""
+    if new.attribute == "note":
+        return note_card(action, new, old, reason, engine)
     if action == ADD or old is None:
         return Card("green", "✨", f"New: {sentence(new)}.",
                     "This is the first thing I know about this.")

@@ -11,10 +11,12 @@ import re
 from dataclasses import replace
 from datetime import date
 
-from memorymesh import ask, db, dependencies, naive, phrasing, temporal
+from memorymesh import ask, db, dependencies, naive, notes, phrasing, temporal
 from memorymesh.engine import add_fact, now_iso
 from memorymesh.models import ACTIVE, REJECT, REJECTED, SUPERSEDED, Fact, Memory
-from memorymesh.parser import Parsed, ParseError, extract_facts, parse_sentence, parse_with_llm
+from memorymesh.parser import (
+    Parsed, ParseError, clean, extract_facts, extract_with_llm, parse_sentence, parse_with_llm,
+)
 from memorymesh.rules import day, normalize
 
 # "Who said this?" choices -> (source stored in memory, default confidence).
@@ -369,12 +371,51 @@ def fact_from_parsed(parsed: Parsed, text: str, who: str = "me") -> Fact:
     )
 
 
+# How a piece of a message was understood, for the result card.
+READ_BY = {
+    "ai": "Read by AI",
+    "rules": "Read by the built-in patterns",
+    "note": "Kept as a note: no fact pattern fitted",
+}
+FILLER_REASON = "Nothing to remember here (a greeting or filler), so I didn't store it."
+
+
+def read_sentence(sentence: str, name: str, use_llm: bool) -> tuple[list, list]:
+    """Understand one sentence, never storing blindly. Three tries, in order:
+
+    1. the AI (only with a key): any sentence -> checked facts (parser.extract_with_llm)
+    2. the built-in patterns: the sentences they know, offline
+    3. a note: the words as typed, compared with older notes (notes.py)
+    Greetings and filler are skipped. Returns ([(Parsed, text, how)], [skipped]).
+    """
+    if use_llm:
+        try:
+            facts = extract_with_llm(sentence, name)
+            return [(fact, clean(sentence), "ai") for fact in facts], []
+        except Exception:
+            pass  # AI unavailable, unsure, or its answer failed the checks
+    found = extract_facts(sentence, name)
+    understood = [(fact, text, "rules") for fact, text in zip(found.facts, found.texts)]
+    skipped = []
+    for text, _reason in found.not_understood:
+        if notes.is_filler(text):
+            skipped.append({"text": text, "reason": FILLER_REASON})
+        else:
+            understood.append((Parsed(*notes.note_parts(text, name)), text, "note"))
+    if not understood and not skipped:
+        # Only chat openers ("hi", "hey", "so"): the patterns dropped them entirely.
+        skipped.append({"text": sentence.strip(), "reason": FILLER_REASON})
+    return understood, skipped
+
+
 def chat(conn, message: str, who: str = "me", name: str | None = None,
          use_llm: bool = False) -> dict:
-    """Handle one chat message: remember every fact in it, answer any question.
+    """Handle one chat message: remember everything in it, answer any question.
 
-    "I moved to Pune and I work at TCS now. Where do I live?"
-      -> two facts remembered (in order), then the question answered.
+    "Riya is kind and lives in Pune. Where does Riya live?"
+      -> the facts are remembered (in order), then the question is answered.
+    Every fact or note goes through the conflict engine, and every result says
+    how it was understood (`understood_by`: ai, rules or note).
     """
     name = (name or "").strip() or default_name()
     message = (message or "").strip()
@@ -384,28 +425,24 @@ def chat(conn, message: str, who: str = "me", name: str | None = None,
     # Questions and statements are handled separately, sentence by sentence.
     sentences = [s for s in re.split(r"(?<=[.!?;])\s+|\n+", message) if s.strip()]
     questions = [s for s in sentences if is_question(s)]
-    statements = " ".join(s for s in sentences if not is_question(s))
 
-    results, not_understood = [], []
-    if statements:
-        found = extract_facts(statements, name)
-        for parsed, text in zip(found.facts, found.texts):
-            results.append(remember(conn, fact_from_parsed(parsed, text, who), use_llm))
-        for text, reason in found.not_understood:
-            parsed = None
-            if use_llm and not reason.startswith("I can only"):
-                try:
-                    parsed = parse_with_llm(text, name)  # the AI gets a try
-                except Exception:
-                    parsed = None
-            if parsed:
-                results.append(remember(conn, fact_from_parsed(parsed, text, who), use_llm))
-            else:
-                not_understood.append({"text": text, "reason": reason})
+    results, skipped = [], []
+    for sentence in (s for s in sentences if not is_question(s)):
+        understood, left_out = read_sentence(sentence, name, use_llm)
+        skipped.extend(left_out)
+        for parsed, text, how in understood:
+            result = remember(conn, fact_from_parsed(parsed, text, who), use_llm)
+            result["understood_by"] = how
+            result["read_by"] = READ_BY[how]
+            results.append(result)
 
     # Answer the last question, AFTER the new facts are in memory.
     answer = ask_question(conn, questions[-1], name, use_llm) if questions else None
-    return {"results": results, "answer": answer, "not_understood": not_understood,
+    # "Nothing stored" is only worth saying when the message did nothing else
+    # ("Hey! I moved to Pune" doesn't need a note about the "Hey!").
+    if results or questions:
+        skipped = []
+    return {"results": results, "answer": answer, "not_understood": skipped,
             "question": questions[-1] if questions else None}
 
 

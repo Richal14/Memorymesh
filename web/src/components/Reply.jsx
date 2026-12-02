@@ -40,6 +40,12 @@ export function ResultCard({ result }) {
         {result.card.icon} {result.card.title}
       </div>
       <div className="mt-0.5 text-head/90">{result.card.detail}</div>
+      {/* How the sentence was understood: by AI, the built-in patterns, or kept as a note. */}
+      {result.read_by && (
+        <div className="mt-1.5 text-xs text-muted/80">
+          {result.understood_by === 'ai' ? '🤖' : result.understood_by === 'note' ? '📝' : '⚙️'} {result.read_by}
+        </div>
+      )}
       {result.warnings?.map((w) => (
         <div key={w.memory_id} className="mt-2 rounded-xl px-3 py-1.5 text-sm font-semibold"
           style={{ background: NEON.review + '1f', color: NEON.review }} role="alert">

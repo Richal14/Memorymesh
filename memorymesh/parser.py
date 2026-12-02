@@ -464,3 +464,98 @@ def parse_with_llm(sentence: str, name: str, client=None) -> Parsed:
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", valid_from):
         valid_from = None
     return Parsed(subject, attribute, value, context, valid_from)
+
+
+# ---------------------------------------------------------------------------
+# The AI reader: ANY sentence -> one or more facts, checked before we trust them.
+# ---------------------------------------------------------------------------
+EXTRACT_PROMPT = """You turn what a person says into facts for a memory system.
+The speaker is called NAME; use that name whenever they say I, me or my.
+Today is TODAY.
+
+Reply with ONLY a JSON object:
+{"facts": [{"subject": "...", "attribute": "...", "value": "...",
+            "context": "general", "valid_from": "YYYY-MM-DD or null"}]}
+
+Rules:
+- One sentence can hold several facts: "Riya is kind and lives in Pune" gives two.
+- subject: who or what the fact is about (a name as written, or NAME).
+- attribute: short snake_case. Use one of these when it fits: lives_in, works_at,
+  drinks, diet, likes, dislikes, speaks, age, hometown, allergic_to, runs, owns,
+  description (what someone or something is like, e.g. kind, a doctor, tall).
+- value: copy the words from the sentence; never add information that isn't there.
+- context: general, work, home, weekends... where the fact applies.
+- valid_from: only if the sentence gives a date or time ("last week", "in 2024");
+  otherwise null.
+- If the sentence holds no fact (a greeting, a question, a feeling about nothing
+  specific), or you are unsure, reply {"facts": []}."""
+
+MAX_AI_FACTS = 8
+ATTRIBUTE_NAME = re.compile(r"[a-z][a-z0-9_]{1,30}")
+SELF_WORDS = {"i", "me", "my", "myself", "mine"}
+
+
+def _stem(word: str) -> str:
+    """"cars" -> "car", "kindness" stays: a crude match for singular/plural."""
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+def grounded(value: str, sentence: str) -> bool:
+    """True when every meaningful word of `value` appears in what was typed.
+
+    This is the "never store blindly" check: the AI may only REPEAT words, never
+    invent them ("Riya is kind" can't come back as "Riya is a nurse").
+    """
+    typed = {_stem(w) for w in re.findall(r"[\w.']+", sentence.lower())}
+    words = [w for w in re.findall(r"[\w.']+", value.lower()) if w not in {"a", "an", "the"}]
+    return bool(words) and all(_stem(w) in typed for w in words)
+
+
+def check_ai_fact(item, sentence: str, name: str) -> Parsed | None:
+    """One fact from the AI, checked strictly. None = not trustworthy, dropped."""
+    if not isinstance(item, dict):
+        return None
+    subject = str(item.get("subject") or "").strip()
+    attribute = re.sub(r"[\s-]+", "_", str(item.get("attribute") or "").strip().lower())
+    value = str(item.get("value") or "").strip().rstrip(".")
+    if not (subject and value and ATTRIBUTE_NAME.fullmatch(attribute)):
+        return None
+    if subject.lower() in SELF_WORDS or subject.lower() == name.lower():
+        subject = name
+    elif not grounded(subject, sentence):
+        return None  # a person or thing that isn't in the sentence
+    if not grounded(value, sentence):
+        return None  # words that weren't typed: invented
+    context = str(item.get("context") or "general").strip().lower() or "general"
+    if not re.fullmatch(r"[a-z][a-z ]{0,20}", context):
+        context = "general"
+    valid_from = str(item.get("valid_from") or "")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", valid_from):
+        valid_from = None
+    return Parsed(subject, attribute, value, context, valid_from)
+
+
+def extract_with_llm(sentence: str, name: str, today: date | None = None, client=None) -> list[Parsed]:
+    """Ask the AI for every fact in a sentence. Only checked facts come back.
+
+    Raises ParseError when the AI found nothing trustworthy (or the reply was
+    broken), so the caller can fall back to the built-in patterns.
+    """
+    today = today or date.today()
+    client = client or llm.make_client()
+    prompt = EXTRACT_PROMPT.replace("NAME", name).replace("TODAY", today.isoformat())
+    reply = llm.ask(client, config.llm_model(), prompt, sentence)
+    match = re.search(r"\{.*\}", reply, re.DOTALL)
+    if not match:
+        raise ParseError("The AI's reply contained no JSON.")
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError as error:
+        raise ParseError("The AI's reply was not valid JSON.") from error
+    items = data.get("facts") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise ParseError("The AI's reply had no list of facts.")
+    facts = [f for f in (check_ai_fact(i, sentence, name) for i in items[:MAX_AI_FACTS]) if f]
+    if not facts:
+        raise ParseError("The AI found no fact it could back up with your words.")
+    return facts

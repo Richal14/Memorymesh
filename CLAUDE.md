@@ -115,6 +115,7 @@ memorymesh/
                         A postgresql:// location → pg.PgConnection
   pg.py                 PostgreSQL (online) connection that behaves like sqlite3's
   ratelimit.py          RateLimiter (per visitor address, per minute) + client_address
+  notes.py              Notes (sentences no pattern fits): is_filler, note_subject, note_parts
   engine.py             add_fact(conn, fact): look up, decide, save, log in one transaction
   llm.py                Optional LLM engine: decide() asks an OpenAI-compatible API,
                         validates the JSON reply strictly, raises LLMError on any problem
@@ -144,6 +145,9 @@ tests/
   test_visitors.py      Private memories: isolation, clear, ids, upgrading old databases
   test_benchmark.py     ≥60 stories, results.md + README/PITCH scores match a fresh run
   test_ratelimit.py     Limiter, 429s, separate addresses, input size limits, /health
+  test_notes.py         Note words/opposites, note decisions, note subjects, filler, chat offline
+  test_ai_reader.py     extract_with_llm with a FakeClient: several facts, grounding, broken
+                        replies, chat AI → patterns → note, no AI call without a key
   test_pg.py            pg helpers; REAL PostgreSQL tests run only if
                         MEMORYMESH_TEST_DATABASE_URL is set (random visitor, cleaned up)
 pytest.ini              Lets tests import memorymesh from the project root
@@ -340,6 +344,28 @@ benchmark_results.json  Benchmark scores the test compares against
   `review`/`depends_on`, graph links `kind="dependency"` (dashed; amber if `broken`),
   `GET /reviews`, `POST /reviews/{id}/resolve`, and the warning inside `/ask` answers.
 
+### Reading ANY sentence (chat: `service.read_sentence`)
+
+- Order, per statement sentence: (1) AI `parser.extract_with_llm` (only with a key and
+  `use_llm`), (2) the built-in patterns `extract_facts`, (3) each part they can't read
+  becomes a NOTE (attribute `note`, value = the words as typed, subject from
+  `notes.note_subject`). Filler ("hi", "lol what", "thanks") is never stored; the
+  "nothing to remember" line is shown only if the message stored and asked nothing.
+- "Never store blindly" (AI): JSON `{"facts": [...]}`, max 8; every value AND subject
+  must be `grounded` (all their words appear in the sentence; plural ≈ singular), "I"
+  → the speaker's name, attribute must be snake_case, bad dates dropped. Nothing
+  trustworthy left → ParseError → the patterns try. AI never decides conflicts here.
+- Notes go through the engine like facts: `rules.decide_note` → same words = duplicate
+  REJECT; opposite (`opposite`: one negated, or a pair from `OPPOSITES` like good/bad)
+  = contradiction settled by `settle_contradiction` (outdated / weaker → REJECT, else
+  REPLACE); more words = MODIFY; fewer = REJECT; otherwise COEXIST.
+- `description` (what someone is like) is multi-valued: "kind" and "a doctor" coexist.
+- Chat results carry `understood_by` (ai / rules / note) and `read_by` (words shown on
+  the card). `phrasing.note_card` words note decisions. The old "I couldn't turn this
+  into a fact" never reaches the UI (a test checks). `/facts` (single sentence, used
+  by Streamlit) is unchanged: unknown sentences still get a 422 there.
+- The benchmark uses only the patterns, so its numbers are unaffected.
+
 ### Parser safety (`parser.py`)
 
 - Refuse instead of guessing: `looks_valid()` rejects broken subjects ("hey, so I",
@@ -363,7 +389,8 @@ benchmark_results.json  Benchmark scores the test compares against
 ### LLM engine (`llm.py`, wired in `engine.choose_decision`)
 
 - Used only when a key is set and `use_llm` is true ("Let AI help" in Settings; default on).
-  Also used (only as a fallback) to parse sentences and answer questions.
+  Also reads chat sentences FIRST (see "Reading ANY sentence") and is the fallback for
+  answering questions.
   Never asked for `ADD` (nothing to compare), which saves API calls.
 - `parse_reply` rejects: no/broken JSON, unknown action, `ADD`, a
   `related_memory_id` that wasn't in the prompt, empty reason, and `REPLACE`

@@ -453,12 +453,22 @@ def test_chat_question_only(client):
     assert reply["answer"]["answer"] == "Richal drinks tea at home."
 
 
-def test_chat_explains_what_it_did_not_understand(client):
+def test_chat_keeps_unknown_sentences_as_notes_and_skips_filler(client):
+    # Everything with meaning is stored; filler ("lol what") is not, and the old
+    # "I couldn't turn this into a fact" never appears again.
     reply = chat(client, "I like chess. lol what. I don't drink coffee anymore")
-    assert [r["memory"]["value"] for r in reply["results"]] == ["chess"]
-    reasons = {item["text"]: item["reason"] for item in reply["not_understood"]}
-    assert reasons["lol what"] == "I couldn't turn this into a fact."
-    assert "only remember what's true" in reasons["I don't drink coffee"]
+    assert [(r["memory"]["value"], r["understood_by"]) for r in reply["results"]] == [
+        ("chess", "rules"), ("I don't drink coffee", "note"),
+    ]
+    assert reply["results"][1]["card"]["title"] == "Noted: “I don't drink coffee”."
+    assert reply["not_understood"] == []  # something was stored, so no noise about "lol"
+
+
+def test_chat_says_why_nothing_was_stored(client):
+    reply = chat(client, "lol what")
+    assert reply["results"] == []
+    assert "Nothing to remember" in reply["not_understood"][0]["reason"]
+    assert "couldn't turn" not in str(reply)
 
 
 def test_chat_carries_dependency_warnings(client):
