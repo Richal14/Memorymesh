@@ -577,6 +577,13 @@ export default function App() {
     setIntroPlaying(true)
   }
 
+  // "▶ Play the animation" on the still intro (reduce motion on, e.g. many
+  // iPhones): the visitor chose it, so restart the intro in full motion.
+  function playIntroInFull() {
+    setIntroForced(true)
+    setIntroKey((k) => k + 1)
+  }
+
   // R replays the intro, unless you're typing (or holding Ctrl/Alt/⌘).
   useEffect(() => {
     const onKey = (e) => {
@@ -688,7 +695,8 @@ export default function App() {
       <NeuralMesh intro={introPlaying} introKey={introKey} freezeAt={FREEZE_AT}
         thinking={thinking} reduced={introReduced} interactive={page === 'home' && !introPlaying} />
       <AnimatePresence>
-        {introPlaying && <Intro key={introKey} reduced={introReduced} frozen={FREEZE_AT !== null} onDone={endIntro} />}
+        {introPlaying && <Intro key={introKey} reduced={introReduced} frozen={FREEZE_AT !== null}
+          onDone={endIntro} onPlayFull={playIntroInFull} />}
       </AnimatePresence>
       <FlyingFact flight={flight} onDone={() => landFlight.current()} />
       {!introPlaying && (

@@ -13,9 +13,12 @@ import { introClock } from '../lib/meshBus'
 import { INTRO } from './NeuralMesh'
 
 const clamp = (v) => Math.max(0, Math.min(1, v))
-const STILL_MS = 3000 // reduce motion: how long the still title stays
+// Reduce motion: how long the still title stays (long enough to tap "Play").
+const STILL_MS = 6000
 
-export default function Intro({ reduced, frozen = false, onDone }) {
+// With "reduce motion" on (many iPhones have it on), the intro is shown still,
+// and visitors get a clear choice: "▶ Play the animation" (onPlayFull) or "Continue".
+export default function Intro({ reduced, frozen = false, onDone, onPlayFull }) {
   const title = useRef(null)
   const tagline = useRef(null)
   const skip = useRef(null)
@@ -63,7 +66,9 @@ export default function Intro({ reduced, frozen = false, onDone }) {
     <motion.div
       role="region" aria-label="Intro"
       className="pointer-events-none fixed inset-0 z-50 grid place-items-center px-6"
-      initial={{ opacity: 1 }}
+      // Reduced: the still picture fades in gently (a fade is fine with reduce motion).
+      initial={{ opacity: reduced ? 0 : 1 }}
+      animate={{ opacity: 1, transition: { duration: 0.8 } }}
       exit={{ opacity: 0, scale: 0.92, transition: { duration: reduced ? 0 : 0.9, ease: 'easeInOut' } }}
     >
       <div className="text-center">
@@ -74,6 +79,13 @@ export default function Intro({ reduced, frozen = false, onDone }) {
         <div ref={tagline} style={still} className="mt-3 text-lg text-muted sm:text-2xl">
           AI memory that never gets confused
         </div>
+        {/* Reduce motion is on: offer the animation instead of silently skipping it. */}
+        {reduced && onPlayFull && (
+          <button onClick={onPlayFull}
+            className="pointer-events-auto mt-8 rounded-full bg-sea px-6 py-3 text-lg font-semibold text-ink shadow-[0_0_30px_rgba(30,200,224,0.35)]">
+            ▶ Play the animation
+          </button>
+        )}
       </div>
 
       <button ref={skip} onClick={finish}
