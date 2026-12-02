@@ -90,19 +90,6 @@ CREATE INDEX IF NOT EXISTS idx_dependencies_owner_topic
 """
 
 
-# Databases set up by an older version have CITEXT inside mm_main: move it to
-# "public" once. Tables that already use it keep working (same type, new home).
-CITEXT_TO_PUBLIC = """
-DO $$
-BEGIN
-    IF (SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
-        WHERE e.extname = 'citext') <> 'public' THEN
-        ALTER EXTENSION citext SET SCHEMA public;
-    END IF;
-END $$;
-"""
-
-
 def direct_url(url: str) -> str:
     """Use Neon's DIRECT address instead of its "pooled" one.
 
@@ -172,11 +159,12 @@ class PgConnection:
         self._depth = 0  # how many `with conn:` blocks we are inside
         self._connect()
         with self:
-            # CITEXT must live in the shared "public" schema, which every space can
-            # see. Without "SCHEMA public" it was created in the FIRST space's schema
-            # (mm_main), and the demo space then failed: "type citext does not exist".
+            # CITEXT goes in the shared "public" schema on new databases. Older ones
+            # have it inside the first space's schema (mm_main): the demo space then
+            # failed with "type citext does not exist". Nothing is moved (moving it
+            # failed on Neon); each space simply also looks where CITEXT lives.
             self._raw.execute("CREATE EXTENSION IF NOT EXISTS citext SCHEMA public")
-            self._raw.execute(CITEXT_TO_PUBLIC)
+            self._set_search_path()
             self._raw.execute(PG_SCHEMA)
 
     def _connect(self) -> None:
@@ -190,8 +178,22 @@ class PgConnection:
             row_factory=_row_factory, connect_timeout=15,
         )
         self._raw.execute(f"CREATE SCHEMA IF NOT EXISTS {self.schema}")
-        self._raw.execute(f"SET search_path TO {self.schema}, public")
+        self._set_search_path()
         self._transaction = None
+
+    def _set_search_path(self) -> None:
+        """Look in this space's schema, then wherever CITEXT lives, then public."""
+        row = self._raw.execute(
+            "SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace "
+            "WHERE e.extname = 'citext'"
+        ).fetchone()
+        schemas = [self.schema]
+        home = row[0] if row else None
+        # It goes into SQL text: only plain lower-case names are accepted.
+        if home and home not in (self.schema, "public") and re.fullmatch(r"[a-z_][a-z0-9_]*", home):
+            schemas.append(home)
+        schemas.append("public")
+        self._raw.execute(f"SET search_path TO {', '.join(schemas)}")
 
     def _ensure_open(self) -> None:
         """Neon closes idle connections after a few minutes: reopen if needed."""
