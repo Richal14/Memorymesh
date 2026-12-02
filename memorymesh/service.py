@@ -6,6 +6,7 @@ API sends back as JSON. Nothing here decides conflicts itself; that is still
 the engine's job.
 """
 
+import logging
 import os
 import re
 from dataclasses import replace
@@ -18,6 +19,8 @@ from memorymesh.parser import (
     Parsed, ParseError, clean, extract_facts, extract_with_llm, parse_sentence, parse_with_llm,
 )
 from memorymesh.rules import day, normalize
+
+log = logging.getLogger("memorymesh")
 
 # "Who said this?" choices -> (source stored in memory, default confidence).
 # Same mapping as the Streamlit app.
@@ -392,8 +395,12 @@ def read_sentence(sentence: str, name: str, use_llm: bool) -> tuple[list, list]:
         try:
             facts = extract_with_llm(sentence, name)
             return [(fact, clean(sentence), "ai") for fact in facts], []
-        except Exception:
-            pass  # AI unavailable, unsure, or its answer failed the checks
+        except Exception as error:
+            # AI unavailable, unsure, or its answer failed the checks: the patterns
+            # take over. Say why in the server log (Render → Logs), so a broken key
+            # or model is noticed. Only the kind of error: never the sentence or key.
+            log.warning("AI reader not used, patterns took over: %s: %s",
+                        type(error).__name__, str(error)[:200])
     found = extract_facts(sentence, name)
     understood = [(fact, text, "rules") for fact, text in zip(found.facts, found.texts)]
     skipped = []
