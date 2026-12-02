@@ -90,6 +90,19 @@ CREATE INDEX IF NOT EXISTS idx_dependencies_owner_topic
 """
 
 
+# Databases set up by an older version have CITEXT inside mm_main: move it to
+# "public" once. Tables that already use it keep working (same type, new home).
+CITEXT_TO_PUBLIC = """
+DO $$
+BEGIN
+    IF (SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+        WHERE e.extname = 'citext') <> 'public' THEN
+        ALTER EXTENSION citext SET SCHEMA public;
+    END IF;
+END $$;
+"""
+
+
 def direct_url(url: str) -> str:
     """Use Neon's DIRECT address instead of its "pooled" one.
 
@@ -159,7 +172,11 @@ class PgConnection:
         self._depth = 0  # how many `with conn:` blocks we are inside
         self._connect()
         with self:
-            self._raw.execute("CREATE EXTENSION IF NOT EXISTS citext")
+            # CITEXT must live in the shared "public" schema, which every space can
+            # see. Without "SCHEMA public" it was created in the FIRST space's schema
+            # (mm_main), and the demo space then failed: "type citext does not exist".
+            self._raw.execute("CREATE EXTENSION IF NOT EXISTS citext SCHEMA public")
+            self._raw.execute(CITEXT_TO_PUBLIC)
             self._raw.execute(PG_SCHEMA)
 
     def _connect(self) -> None:

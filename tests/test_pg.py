@@ -112,3 +112,18 @@ def test_whole_demo_through_the_api_on_postgres():
             for who in (me, other):
                 api.post("/reset", headers=who)
                 api.post("/reset?space=demo", headers=who)
+
+
+@needs_pg
+def test_two_spaces_in_one_database_both_work():
+    # Found on the live site: the second space (demo) couldn't see CITEXT,
+    # which had been created inside the first space's schema.
+    from memorymesh import db
+    first = db.connect(PG_URL, owner="pgtest-" + uuid.uuid4().hex[:12], space="test")
+    second = db.connect(PG_URL, owner="pgtest-" + uuid.uuid4().hex[:12], space="test_two")
+    try:
+        assert db.list_memories(first) == [] and db.list_memories(second) == []
+    finally:
+        for conn in (first, second):
+            db.clear_all(conn)
+            conn.close()
