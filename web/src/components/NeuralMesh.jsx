@@ -14,22 +14,43 @@
 //   6.5+    light pulses run along the lines; each dot they reach flashes
 //   8       the ball shrinks into the background (the title is HTML: Intro.jsx)
 //
+// With "reduce motion" on (a device setting), the GENTLE timeline plays instead:
+// about 5 s, the dots fade in straight on the ball (no flying around), a very
+// slow turn and a few soft pulses. Afterwards the background stands still.
+//
 // Afterwards it reacts to the app (see lib/meshBus.js): a new fact flies in
 // as a new dot, an ignored fact makes a red spark, and an answer pulls light
-// pulses towards itself. With "reduce motion" it is drawn once, standing still.
+// pulses towards itself.
+//
+// Works on every device: fewer dots on phones and slow devices, pixel ratio
+// capped at 2, redrawn on resize and rotation. If the browser can't draw (or
+// drawing fails), `onCannotDraw` ends the intro at once: never a blank screen.
 import { useEffect, useRef } from 'react'
 import { introClock, onMeshEvent } from '../lib/meshBus'
 
+// Seconds. titleAt / taglineAt are used by Intro.jsx (the words).
 export const INTRO = {
   appearFrom: 0.5, appearTo: 2.0,
   linksFrom: 1.5, linksTo: 3.5,
   morphFrom: 3.0, morphTo: 6.0,
   pulsesFrom: 6.5,
+  titleAt: 5.5, taglineAt: 6.3,
   end: 8.0,
+}
+export const GENTLE = {
+  appearFrom: 0.3, appearTo: 1.8,
+  linksFrom: 1.0, linksTo: 2.6,
+  morphFrom: 0, morphTo: 0, // no gliding: the dots appear right on the ball
+  pulsesFrom: 3.2,
+  titleAt: 2.4, taglineAt: 3.0,
+  end: 5.0,
 }
 const OUTRO = 1.2 // seconds for the ball to shrink into the background
 
-const COUNT = 100 // dots in the ball
+const COUNT = 100 // dots in the ball on laptops and tablets
+const PHONE_COUNT = 60 // small screens: fewer dots, smoother on cheap phones
+const LOW_COUNT = 50 // a device that turns out slow during the first half-second
+const dotCount = (width) => (width < 640 ? PHONE_COUNT : COUNT)
 const MAX_DOTS = 170 // facts add dots; beyond this, a dot just flashes instead
 const LINK = 0.48 // dots closer than this (ball radius = 1) are linked
 const BG_ALPHA = 0.5 // the background is faint, so it never distracts
@@ -72,12 +93,12 @@ function makeSprite(rgb) {
 }
 
 // A new dot: where it sits on the ball, and where it drifts during the intro.
-function makeDot(spherePoint, aspect) {
+function makeDot(spherePoint, aspect, tl = INTRO) {
   return {
     sp: spherePoint,
     f: [rand(-1.7, 1.7) * Math.max(1, aspect), rand(-1.15, 1.15), rand(-1, 1)],
     v: [rand(-0.04, 0.04), rand(-0.04, 0.04), rand(-0.03, 0.03)],
-    appear: INTRO.appearFrom + (INTRO.appearTo - INTRO.appearFrom - 0.3) * Math.random(),
+    appear: tl.appearFrom + (tl.appearTo - tl.appearFrom - 0.3) * Math.random(),
     morphDelay: rand(0, 0.8),
     flash: 0,
     joinFrom: null, // a new fact: the screen point it flies in from
@@ -114,8 +135,12 @@ function route(neighbours, from, to) {
 }
 
 export default function NeuralMesh({
-  intro = false, introKey = 0, reduced = false, thinking = false, freezeAt = null, interactive = false,
+  intro = false, introKey = 0, reduced = false, gentle = false, thinking = false, freezeAt = null,
+  interactive = false, onCannotDraw = () => {},
 }) {
+  // reduced: the background stands still. gentle: the intro uses the GENTLE timeline.
+  const onCannotDrawRef = useRef(onCannotDraw)
+  onCannotDrawRef.current = onCannotDraw
   // interactive: the home page, where dots move away from the cursor and a click ripples.
   const interactiveRef = useRef(interactive)
   interactiveRef.current = interactive
@@ -129,7 +154,16 @@ export default function NeuralMesh({
 
   useEffect(() => {
     const canvas = canvasRef.current
-    const ctx = canvas.getContext('2d')
+    const tl = gentle ? GENTLE : INTRO // which intro timeline plays
+    introClock.timeline = tl
+    // A browser that can't draw on a canvas (very old devices): skip the intro.
+    let ctx = null
+    try { ctx = canvas.getContext && canvas.getContext('2d') } catch { ctx = null }
+    if (!ctx) {
+      introClock.t = Number.MAX_SAFE_INTEGER
+      onCannotDrawRef.current()
+      return undefined
+    }
     const sprites = { glow: makeSprite(GLOW), sea: makeSprite(SEA), bad: makeSprite(BAD) }
     let width = 0
     let height = 0
@@ -137,7 +171,10 @@ export default function NeuralMesh({
     // Everything that changes over time lives in this one object.
     const S = {
       mode: introRef.current ? 'intro' : 'background', // → 'outro' → 'background'
-      t: introRef.current ? (freezeAt ?? 0) : INTRO.end, // intro time
+      t: introRef.current ? (freezeAt ?? 0) : tl.end, // intro time
+      gentle,
+      sleeping: false, // reduce motion: the loop stops once nothing moves
+      perf: { n: 0, sum: 0, checked: false }, // frame times during the black start
       clock: 0, // real seconds since start (pauses with the tab)
       outroAt: 0,
       angle: 0.4,
@@ -158,9 +195,9 @@ export default function NeuralMesh({
       S.links.forEach(({ a, b }) => { S.neighbours[a].push(b); S.neighbours[b].push(a) })
     }
 
-    function setUp() {
+    function setUp(count = dotCount(window.innerWidth)) {
       const aspect = window.innerWidth / Math.max(1, window.innerHeight)
-      S.dots = fibonacci(COUNT).map((p) => makeDot(p, aspect))
+      S.dots = fibonacci(count).map((p) => makeDot(p, aspect, tl))
       S.links = []
       S.dots.forEach((_, i) => S.dots.forEach((__, j) => {
         if (j > i) {
@@ -212,12 +249,14 @@ export default function NeuralMesh({
         let p = [x0, sy * Math.cos(tilt) - z0 * Math.sin(tilt), sy * Math.sin(tilt) + z0 * Math.cos(tilt)]
         let a = 1
         if (S.mode !== 'background') {
-          const morph = Math.max(ease(clamp((t - INTRO.morphFrom - dot.morphDelay) / (INTRO.morphTo - INTRO.morphFrom - 0.8))), outroMorph)
+          // Gentle: the dots simply fade in where they belong (no gliding).
+          const morph = S.gentle ? 1
+            : Math.max(ease(clamp((t - tl.morphFrom - dot.morphDelay) / (tl.morphTo - tl.morphFrom - 0.8))), outroMorph)
           if (morph < 1) {
             const drift = dot.f.map((v, i) => v + dot.v[i] * t)
             p = p.map((v, i) => lerp(drift[i], v, morph))
           }
-          a = Math.max(clamp((t - dot.appear) / 0.35), outroMorph)
+          a = Math.max(clamp((t - dot.appear) / (S.gentle ? 0.7 : 0.35)), outroMorph)
         }
         world.push(p)
         const z = clamp(p[2], -1.4, 1.4)
@@ -258,13 +297,14 @@ export default function NeuralMesh({
       ctx.lineWidth = 1
       // The intro starts completely black: the soft light rises with the ball.
       if (lightRef.current) {
-        const light = S.mode === 'intro' ? clamp((t - INTRO.morphFrom) / (INTRO.morphTo - INTRO.morphFrom)) : 1
+        const light = S.mode !== 'intro' ? 1
+          : S.gentle ? clamp((t - tl.appearFrom) / 2) : clamp((t - tl.morphFrom) / (tl.morphTo - tl.morphFrom))
         lightRef.current.style.opacity = light
       }
 
       // Lines. During the intro: any two dots that are close RIGHT NOW (closer =
       // brighter). Once on the ball, the fixed list (same pairs, cheaper).
-      const linkFade = S.mode === 'background' ? 1 : Math.max(clamp((t - INTRO.linksFrom) / (INTRO.linksTo - INTRO.linksFrom)), outroMorph)
+      const linkFade = S.mode === 'background' ? 1 : Math.max(clamp((t - tl.linksFrom) / (tl.linksTo - tl.linksFrom)), outroMorph)
       const drawLine = (i, j, d) => {
         const a = S.screen[i]
         const b = S.screen[j]
@@ -278,7 +318,8 @@ export default function NeuralMesh({
         ctx.stroke()
       }
       if (linkFade > 0) {
-        if (S.mode === 'background' || t >= INTRO.morphTo + 0.3) {
+        // (Gentle: the dots are on the ball from the start, so the fixed list too.)
+        if (S.mode === 'background' || S.gentle || t >= tl.morphTo + 0.3) {
           S.links.forEach(({ a, b, d }) => drawLine(a, b, d))
         } else {
           for (let i = 0; i < world.length; i++) {
@@ -318,7 +359,7 @@ export default function NeuralMesh({
         // Pulses to an answer (or from your click) are bright; the background's own stay faint.
         const bright = pulse.target || pulse.bright
         const size = (bright ? 10 : 7) * px
-        ctx.globalAlpha = bright ? 0.95 : Math.min(1, fade * 0.9)
+        ctx.globalAlpha = bright ? 0.95 : Math.min(1, fade * (S.gentle ? 0.55 : 0.9)) // gentle: softer
         ctx.drawImage(sprites.glow, x - size, y - size, size * 2, size * 2)
         ctx.globalAlpha = 1
       })
@@ -374,21 +415,25 @@ export default function NeuralMesh({
     function step(dt) {
       S.clock += dt
       const level = introLevel()
-      S.angle += dt * lerp(0.05, 0.16, level)
+      // Turning speed: lively in the full intro, barely moving in the gentle one.
+      S.angle += dt * lerp(0.05, S.gentle ? 0.03 : 0.16, level)
       if (S.mode === 'intro' && freezeAt === null) S.t += dt
       if (S.mode === 'outro') {
         S.t += dt
         if (S.clock - S.outroAt >= OUTRO) S.mode = 'background'
       }
-      introClock.t = S.mode === 'background' ? INTRO.end + OUTRO : S.t
+      introClock.t = S.mode === 'background' ? tl.end + OUTRO : S.t
 
-      // Pulses on their own: lively during the intro, many while thinking,
-      // and only now and then in the background (so it never distracts).
+      // Pulses on their own: lively during the intro (a few soft ones in the
+      // gentle intro), many while thinking, and only now and then in the
+      // background (so it never distracts). None in a still (reduced) background.
       const busy = thinkingRef.current
-      const showtime = S.mode !== 'background' && S.t >= INTRO.pulsesFrom
-      const every = showtime ? 0.28 : busy ? 0.09 : 4
-      const cap = showtime ? 12 : busy ? 16 : 1
-      if (S.clock >= S.nextAmbient && S.pulses.length < cap && (showtime || S.mode === 'background')) {
+      const showtime = S.mode !== 'background' && S.t >= tl.pulsesFrom
+      const every = showtime ? (S.gentle ? 0.9 : 0.28) : busy ? 0.09 : 4
+      const cap = showtime ? (S.gentle ? 3 : S.lowPower ? 6 : 12) : busy ? 16 : 1
+      const stillBackground = reduced && S.mode === 'background'
+      if (!stillBackground && S.clock >= S.nextAmbient && S.pulses.length < cap
+          && (showtime || S.mode === 'background')) {
         const path = randomWalk()
         if (path.length > 1) S.pulses.push({ path, hop: 0, k: 0, speed: rand(2.2, 3.4), target: null })
         S.nextAmbient = S.clock + every
@@ -508,7 +553,7 @@ export default function NeuralMesh({
           }
         }
       }
-      if (reduced) draw()
+      redraw() // a still background has no loop running: show the change
     }
 
     // ---- Start ---------------------------------------------------------------------
@@ -516,38 +561,67 @@ export default function NeuralMesh({
     resize()
     let frame = 0
     let previous = performance.now()
+
+    // Slow device? Measured during the black first half-second, before any dot
+    // is visible, so switching to fewer dots can't be seen.
+    function checkSpeed(rawDt) {
+      if (S.perf.checked || S.mode !== 'intro' || freezeAt !== null) return
+      if (S.t < tl.appearFrom - 0.05) {
+        S.perf.n += 1
+        S.perf.sum += rawDt
+        return
+      }
+      S.perf.checked = true
+      const average = S.perf.sum / Math.max(1, S.perf.n)
+      if (S.perf.n >= 5 && average > 0.03 && S.dots.length > LOW_COUNT) { // under ~33 fps
+        S.lowPower = true
+        setUp(LOW_COUNT)
+      }
+    }
+
+    // Nothing left to move in a still (reduce motion) background: stop the loop.
+    const idle = () => reduced && S.mode === 'background' && !S.pulses.length && !S.sparks.length
+      && !S.rings.length && !S.beams.length && !S.dots.some((d) => d.joinFrom || d.flash > 0)
+
     function tick(now) {
-      const dt = Math.min(0.05, (now - previous) / 1000) // no jump after a pause
-      previous = now
-      if (S.mode === 'intro' && !introRef.current) { S.mode = 'outro'; S.outroAt = S.clock }
-      step(dt)
-      draw()
+      try {
+        const rawDt = (now - previous) / 1000
+        const dt = Math.min(0.05, rawDt) // no jump after a pause
+        previous = now
+        if (S.mode === 'intro' && !introRef.current) { S.mode = 'outro'; S.outroAt = S.clock }
+        checkSpeed(rawDt)
+        step(dt)
+        draw()
+      } catch (error) {
+        // Drawing failed on this device: end the intro, show the app. Never blank.
+        console.warn('MemoryMesh: background animation stopped:', error)
+        introClock.t = Number.MAX_SAFE_INTEGER
+        onCannotDrawRef.current()
+        return
+      }
+      if (idle()) { S.sleeping = true; return }
       frame = requestAnimationFrame(tick)
     }
     function start() {
       cancelAnimationFrame(frame)
+      S.sleeping = false
       previous = performance.now()
       frame = requestAnimationFrame(tick)
     }
+    // Draw once (still background) or wake the loop up (something new to show).
+    const redraw = () => { if (S.sleeping) draw() }
 
-    // Reduce motion: the finished ball, standing still, drawn only when needed.
-    if (reduced) {
-      S.mode = 'background'
-      S.t = INTRO.end
-      introClock.t = INTRO.end + OUTRO
-    }
-    const stillDraw = () => {
-      // In "reduce motion" the intro shows the ball at intro size, still.
-      if (reduced) { S.mode = introRef.current ? 'intro' : 'background'; S.t = INTRO.end; draw() }
-    }
-    const onResize = () => { resize(); if (reduced) stillDraw(); else draw() }
+    // Resize and phone rotation: new size, then a fresh picture. Rotation can
+    // report the new size a moment late, so check again shortly after.
+    const onResize = () => { resize(); draw() }
+    const onRotate = () => { onResize(); setTimeout(onResize, 300) }
     // Pause completely while the tab is hidden (saves battery).
     const onVisibility = () => {
-      if (reduced) return
       if (document.hidden) cancelAnimationFrame(frame)
-      else start()
+      else if (!S.sleeping) start()
     }
     window.addEventListener('resize', onResize)
+    window.addEventListener('orientationchange', onRotate)
     document.addEventListener('visibilitychange', onVisibility)
     // "passive": these only watch; they never delay scrolling, clicking or typing.
     window.addEventListener('pointermove', onPointerMove, { passive: true })
@@ -556,14 +630,14 @@ export default function NeuralMesh({
     document.documentElement.addEventListener('pointerleave', onPointerLeave)
     window.addEventListener('blur', onPointerLeave)
     const stopListening = onMeshEvent(onEvent)
-    redrawRef.current = stillDraw
-    if (reduced) stillDraw()
-    else start()
+    redrawRef.current = redraw
+    start()
 
     return () => {
       cancelAnimationFrame(frame)
       redrawRef.current = () => {}
       window.removeEventListener('resize', onResize)
+      window.removeEventListener('orientationchange', onRotate)
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerdown', onPointerDown)
@@ -572,11 +646,10 @@ export default function NeuralMesh({
       window.removeEventListener('blur', onPointerLeave)
       stopListening()
     }
-  }, [reduced, introKey, freezeAt])
+  }, [reduced, gentle, introKey, freezeAt])
 
-  // Reduce motion: there is no animation loop, so redraw by hand when the
-  // intro ends (big ball → background ball) or "thinking" changes.
-  useEffect(() => { if (reduced) redrawRef.current() }, [reduced, intro, thinking])
+  // A still background has no running loop: redraw by hand when "thinking" changes.
+  useEffect(() => { redrawRef.current() }, [thinking])
 
   return (
     // pointer-events-none: the canvas never blocks a click.

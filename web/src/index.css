@@ -179,3 +179,39 @@ html[data-motion="reduced"] .flow-dash { animation: none; }
   outline: 2px solid #1EC8E0;
   outline-offset: 2px;
 }
+
+/* ---- Every screen: notch, home bar, small phones, big monitors ------------- */
+/* iPhones: keep corner buttons clear of the notch and the home bar
+   (index.html sets viewport-fit=cover, which makes env(safe-area-inset-*) work). */
+.safe-top-right {
+  top: max(0.75rem, env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
+}
+.safe-bottom-right {
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  right: max(1rem, env(safe-area-inset-right));
+}
+.safe-bottom { bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+@media (min-width: 640px) {
+  .safe-top-right { top: max(1.25rem, env(safe-area-inset-top)); right: max(1.25rem, env(safe-area-inset-right)); }
+}
+
+/* The "MemoryMesh" title: grows with the screen's width AND height, so it fits
+   a small phone, a phone on its side, and a big monitor. */
+.intro-title { font-size: clamp(2.4rem, min(12vw, 13vh), 5.5rem); line-height: 1.05; }
+.intro-tagline { font-size: clamp(1rem, min(4.2vw, 4.5vh), 1.6rem); }
+
+/* "Who said this?": our own look on every browser (Safari draws a grey system box
+   otherwise), with a small arrow drawn in sea-blue-grey. */
+.source-select {
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238FB8C4' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.55rem center;
+}
+
+/* A phone held sideways is very short: the replay pill would cover the example
+   chips, so it hides there (the logo still replays the intro). */
+@media (max-height: 500px) {
+  .replay-pill { display: none; }
+}

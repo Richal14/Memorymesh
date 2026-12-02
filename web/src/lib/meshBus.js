@@ -13,7 +13,7 @@ const listeners = new Set()
 // The intro's clock, in seconds. NeuralMesh moves it forward (it stops while
 // the tab is hidden); Intro.jsx reads it, so the title appears exactly in time
 // with the drawing.
-export const introClock = { t: 0 }
+export const introClock = { t: 0, timeline: null } // timeline: which intro plays (full or gentle)
 
 export function onMeshEvent(listener) {
   listeners.add(listener)

@@ -38,7 +38,7 @@ export default function Menu({ page, onGo, reduced, onToggleReduced, onReplayInt
   }
 
   return (
-    <div className="fixed right-3 top-3 z-50 sm:right-5 sm:top-5">
+    <div className="safe-top-right fixed z-50">
       <button ref={button} onClick={() => setOpen((o) => !o)}
         aria-label={open ? 'Close the menu' : 'Open the menu'} aria-expanded={open} aria-controls="main-menu"
         className="grid h-10 w-10 place-items-center rounded-full bg-ink/60 text-muted backdrop-blur transition-colors hover:bg-white/10 hover:text-head">

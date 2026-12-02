@@ -37,3 +37,6 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Device test screenshots (tools/device_check.py makes them again in 2 minutes)
+screenshots/devices/

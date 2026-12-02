@@ -1,24 +1,22 @@
 // The words of the intro, on top of the neural network (NeuralMesh draws the
 // network; this shows the title, the tagline and "Skip intro").
 //
-// It follows the network's own clock (introClock), so the title appears at
-// exactly 5.5 s of the drawing, also if the tab was hidden for a while.
-//   5.5 s  "MemoryMesh" fades in with a soft breathing glow
-//   6.3 s  "AI memory that never gets confused"
-//   8 s    done: the app takes over (App.jsx fades it in)
-// With "reduce motion" everything is shown at once, still, for a moment.
+// It follows the network's own clock and timeline (introClock), so the title
+// appears exactly in time with the drawing, in both versions:
+//   full (8 s):    title at 5.5 s, tagline at 6.3 s
+//   gentle (5 s):  title at 2.4 s, tagline at 3.0 s  (device asks for less motion)
+// It always autoplays. "Skip intro ›" (and Esc) is there from the first second.
+// Safety net: whatever happens to the drawing, the intro ends after its length
+// plus a few seconds, so nobody is ever stuck on a black screen.
 import { useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 import { introClock } from '../lib/meshBus'
 import { INTRO } from './NeuralMesh'
 
 const clamp = (v) => Math.max(0, Math.min(1, v))
-// Reduce motion: how long the still title stays (long enough to tap "Play").
-const STILL_MS = 6000
+const SAFETY_EXTRA_S = 4
 
-// With "reduce motion" on (many iPhones have it on), the intro is shown still,
-// and visitors get a clear choice: "▶ Play the animation" (onPlayFull) or "Continue".
-export default function Intro({ reduced, frozen = false, onDone, onPlayFull }) {
+export default function Intro({ frozen = false, onDone }) {
   const title = useRef(null)
   const tagline = useRef(null)
   const skip = useRef(null)
@@ -32,25 +30,25 @@ export default function Intro({ reduced, frozen = false, onDone, onPlayFull }) {
 
   // Follow the drawing's clock and fade the words in at the right moments.
   useEffect(() => {
-    if (reduced) {
-      const timer = setTimeout(finish, STILL_MS)
-      return () => clearTimeout(timer)
-    }
     let frame = 0
     const tick = () => {
+      const tl = introClock.timeline || INTRO
       const t = introClock.t
       if (title.current) {
-        const k = clamp((t - 5.5) / 0.8)
+        const k = clamp((t - tl.titleAt) / 0.8)
         title.current.style.opacity = k
         title.current.style.transform = `scale(${0.96 + 0.04 * k})`
       }
-      if (tagline.current) tagline.current.style.opacity = clamp((t - 6.3) / 0.7)
-      if (t >= INTRO.end) finish()
+      if (tagline.current) tagline.current.style.opacity = clamp((t - tl.taglineAt) / 0.7)
+      if (t >= tl.end) finish()
       else frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [reduced]) // eslint-disable-line react-hooks/exhaustive-deps
+    // Safety net (e.g. a device that never draws a frame).
+    const tl = introClock.timeline || INTRO
+    const safety = setTimeout(finish, (tl.end + SAFETY_EXTRA_S) * 1000)
+    return () => { cancelAnimationFrame(frame); clearTimeout(safety) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Esc skips too; the Skip button gets the keyboard focus.
   useEffect(() => {
@@ -60,37 +58,28 @@ export default function Intro({ reduced, frozen = false, onDone, onPlayFull }) {
     return () => document.removeEventListener('keydown', onKey)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const still = reduced ? { opacity: 1 } : { opacity: 0 }
-
   return (
     <motion.div
       role="region" aria-label="Intro"
       className="pointer-events-none fixed inset-0 z-50 grid place-items-center px-6"
-      // Reduced: the still picture fades in gently (a fade is fine with reduce motion).
-      initial={{ opacity: reduced ? 0 : 1 }}
-      animate={{ opacity: 1, transition: { duration: 0.8 } }}
-      exit={{ opacity: 0, scale: 0.92, transition: { duration: reduced ? 0 : 0.9, ease: 'easeInOut' } }}
+      initial={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.9, ease: 'easeInOut' } }}
     >
       <div className="text-center">
-        <div ref={title} style={still}
-          className="title-glow title-breathe text-5xl font-bold tracking-tight sm:text-7xl">
+        {/* Sizes follow the screen: small phones to big monitors, portrait and landscape. */}
+        <div ref={title} style={{ opacity: 0 }}
+          className="title-glow title-breathe intro-title font-bold tracking-tight">
           MemoryMesh
         </div>
-        <div ref={tagline} style={still} className="mt-3 text-lg text-muted sm:text-2xl">
+        <div ref={tagline} style={{ opacity: 0 }} className="intro-tagline mt-3 text-muted">
           AI memory that never gets confused
         </div>
-        {/* Reduce motion is on: offer the animation instead of silently skipping it. */}
-        {reduced && onPlayFull && (
-          <button onClick={onPlayFull}
-            className="pointer-events-auto mt-8 rounded-full bg-sea px-6 py-3 text-lg font-semibold text-ink shadow-[0_0_30px_rgba(30,200,224,0.35)]">
-            ▶ Play the animation
-          </button>
-        )}
       </div>
 
+      {/* Big enough to tap on phones (44 px), clear of the notch (safe area). */}
       <button ref={skip} onClick={finish}
-        className="pointer-events-auto fixed right-4 top-4 rounded-full border border-sea/25 bg-panel/80 px-4 py-2 text-sm text-muted transition-colors hover:border-sea/60 hover:text-head sm:right-6 sm:top-6">
-        {reduced ? 'Continue ›' : 'Skip intro ›'}
+        className="safe-top-right pointer-events-auto fixed min-h-11 rounded-full border border-sea/30 bg-panel/85 px-5 text-base text-head/90 transition-colors hover:border-sea/60 hover:text-head">
+        Skip intro ›
       </button>
     </motion.div>
   )

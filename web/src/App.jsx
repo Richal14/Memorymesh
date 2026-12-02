@@ -70,15 +70,17 @@ function useReducedMotion() {
 
 // The intro plays on the first visit in each browser session. For screenshots,
 // "?intro=3" shows the intro standing still at 3 seconds.
-const INTRO_KEY = 'mm-intro-seen'
 const TIP_KEY = 'mm-replay-tip' // localStorage: the "click the logo" tip was shown
 const FREEZE_AT = (() => {
   const value = new URLSearchParams(window.location.search).get('intro')
   return value !== null && value !== '' && !Number.isNaN(Number(value)) ? Number(value) : null
 })()
+// Every new visit of the link plays the intro (every time the page loads on
+// Home). Moving between pages never reloads, so it never replays then, and a
+// link straight to a page (#/compare…) skips it.
 function introNeeded() {
   if (FREEZE_AT !== null) return true
-  try { return !sessionStorage.getItem(INTRO_KEY) } catch { return true }
+  return pageFromHash() === 'home'
 }
 
 // Which page the address points at: "#/memory" -> "memory"; anything else -> home.
@@ -551,9 +553,8 @@ export default function App() {
   // put the cursor in the message box once the app has faded in.
   function endIntro() {
     setIntroPlaying(false)
-    try { sessionStorage.setItem(INTRO_KEY, '1') } catch { /* not important */ }
     // A replay forced full motion: keep it until the ball has shrunk (1.2 s),
-    // then go back to the still version this device asks for.
+    // then go back to what this device asks for.
     setTimeout(() => setIntroForced(false), 1500)
     setTimeout(() => document.querySelector('#composer input')?.focus(), 1300)
     // The very first time in this browser: a 4-second tip about the logo.
@@ -577,12 +578,12 @@ export default function App() {
     setIntroPlaying(true)
   }
 
-  // "▶ Play the animation" on the still intro (reduce motion on, e.g. many
-  // iPhones): the visitor chose it, so restart the intro in full motion.
-  function playIntroInFull() {
-    setIntroForced(true)
-    setIntroKey((k) => k + 1)
-  }
+  // While the intro plays, quietly wake the free server up (it sleeps after 15
+  // quiet minutes), so the text box is ready when the intro ends. The memory
+  // itself also starts loading at once (see "Load everything" above).
+  useEffect(() => {
+    if (introPlaying) api.health().catch(() => {})
+  }, [introPlaying])
 
   // R replays the intro, unless you're typing (or holding Ctrl/Alt/⌘).
   useEffect(() => {
@@ -692,11 +693,14 @@ export default function App() {
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-xl focus:bg-ink focus:px-4 focus:py-2">
         Skip to the message box
       </a>
+      {/* reduced: still background. gentle: the calm 5 s intro (reduce motion on,
+          unless the visitor replayed it on purpose). Can't draw → skip the intro. */}
       <NeuralMesh intro={introPlaying} introKey={introKey} freezeAt={FREEZE_AT}
-        thinking={thinking} reduced={introReduced} interactive={page === 'home' && !introPlaying} />
+        thinking={thinking} reduced={reduced} gentle={introReduced}
+        interactive={page === 'home' && !introPlaying}
+        onCannotDraw={() => { if (introPlaying) endIntro() }} />
       <AnimatePresence>
-        {introPlaying && <Intro key={introKey} reduced={introReduced} frozen={FREEZE_AT !== null}
-          onDone={endIntro} onPlayFull={playIntroInFull} />}
+        {introPlaying && <Intro key={introKey} frozen={FREEZE_AT !== null} onDone={endIntro} />}
       </AnimatePresence>
       <FlyingFact flight={flight} onDone={() => landFlight.current()} />
       {!introPlaying && (

@@ -97,7 +97,7 @@ export default function Composer({ onSend, busy, locked, inputRef, autoFocus = f
             <span className="hidden sm:inline">Who said this?</span>
             <span className="sr-only sm:hidden">Who said this?</span>
             <select value={source} onChange={(e) => setSource(e.target.value)} disabled={busy || locked}
-              className="cursor-pointer rounded-full bg-white/5 px-2.5 py-1 text-xs text-muted hover:bg-white/10 focus:outline-none [&>option]:bg-ink">
+              className="source-select cursor-pointer appearance-none rounded-full border-0 bg-white/5 py-1 pl-2.5 pr-6 text-xs text-muted hover:bg-white/10 focus:outline-none [&>option]:bg-ink">
               {SOURCES.map((s) => <option key={s.id} value={s.id}>{s.icon} {s.label}</option>)}
             </select>
           </label>

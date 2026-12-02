@@ -211,7 +211,8 @@ benchmark_results.json  Benchmark scores the test compares against
   ResultCard(s), the touched topics' TopicCards (from `topics`, so `play()` animates
   them: strikethrough → fly from the box → land), or an AnswerBubble with "📎 Based
   on…", plus "🤔" lines. "Home" in the menu while home → empty front page again.
-- Intro (8 s, once per browser session: sessionStorage `mm-intro-seen`). ONE canvas
+- Intro: autoplays on EVERY page load that lands on Home (`introNeeded`: no hash);
+  page changes never reload, deep links (#/compare…) skip it. ONE canvas
   (`NeuralMesh`) draws both the intro and the background, so the ball really shrinks
   into the background. Timeline in `INTRO` (NeuralMesh.jsx): black → 100 dots drift in →
   proximity links (closer = brighter) → glide onto a Fibonacci sphere (back = smaller,
@@ -219,6 +220,25 @@ benchmark_results.json  Benchmark scores the test compares against
   tagline and "Skip intro" (Esc too); it reads `introClock.t` (meshBus) so words and
   drawing stay in sync and both pause with the tab. App is `inert` + invisible during
   the intro, then fades in; focus goes to the box. Replays: see "Replaying the intro".
+- Reduce motion → the GENTLE timeline (NeuralMesh.jsx `GENTLE`, 5 s): dots fade in ON
+  the ball (no gliding), slow turn (0.03 rad/s), 3 soft pulses, title 2.4 s. It still
+  autoplays (owner's choice). A replay the visitor asks for plays the full version.
+- Every device (tools/device_check.py checks it): 60 dots under 640 px wide, 50 if
+  the black first 0.5 s averages < 33 fps (`checkSpeed`), DPR ≤ 2, redraw on resize +
+  `orientationchange` (+300 ms), `viewport-fit=cover` + `.safe-top-right` /
+  `.safe-bottom-right` / `.safe-bottom` (notch, home bar), `.intro-title` /
+  `.intro-tagline` sizes by clamp(vw, vh). Skip button ≥ 44 px. `.replay-pill` hides
+  under 500 px height (landscape phones). `.source-select` = own arrow (Safari).
+- Never a blank screen: no 2D canvas, or an error while drawing → `onCannotDraw` ends
+  the intro; Intro.jsx also ends itself after its length + 4 s (safety timer).
+- While the intro plays, `api.health()` wakes the free Render server; the memory
+  itself starts loading at once too, so the box is ready when the intro ends.
+- tools/device_check.py (Playwright, dev-only: pip install playwright; playwright
+  install chromium webkit): iPhone 13 (+landscape), iPad, Pixel 7, laptop × motion
+  on/off; screenshots at 1 s, 4 s, end in screenshots/devices/ (not in git); checks
+  Skip ≥ 44 px, intro ends by itself, box visible, no overflow, no page errors, a
+  no-canvas browser, and a phone rotated mid-intro. WebKit on Windows renders on the
+  CPU, so its intros run slower (~13 s) than on real iPhones.
 - `?intro=3` freezes the intro at 3 s (for screenshots). Canvas: `pointer-events-none`,
   DPR ≤ 2, rAF stopped while `document.hidden`. Measured 60 fps in the preview.
 - The mesh is part of the product (lib/meshBus.js): `play()` calls `meshAdd` (a new dot
@@ -229,8 +249,9 @@ benchmark_results.json  Benchmark scores the test compares against
   topic captions say the same thing in words. Background pulses are rare and faint;
   `thinking` adds many. Dev only: `mmMesh.meshAdd({x,y})` in the console.
 - Reduce motion = the ☰ menu switch if used (localStorage `mm-motion`: reduce/full),
-  else the device setting. Reduced: no rAF loop; the intro shows the finished ball +
-  title still for 3 s ("Continue ›"); events add dots without animation.
+  else the device setting. Reduced: the gentle intro, then a still background (the
+  loop stops once nothing moves, `idle()`; `redraw()` draws changes); events add dots
+  without animation.
   NOTE: this development laptop has Windows "reduce motion" ON, so by default you
   see the still version; use the switch (or `localStorage mm-motion=full`) to test motion.
 - Menu pages: My memory (BrainPanel + toolbar), Compare ("Ask both" box → `/compare`

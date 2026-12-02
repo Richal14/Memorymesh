@@ -80,7 +80,7 @@ export default function Home({
   return (
     <LayoutGroup>
       <div className={`mx-auto flex w-full max-w-2xl flex-col px-4 ${
-        asked ? 'min-h-dvh pt-16 pb-24 sm:pt-20' : 'min-h-dvh justify-center pb-[12vh]'}`}>
+        asked ? 'min-h-dvh pt-16 pb-24 sm:pt-20' : 'min-h-dvh justify-center pt-14 pb-[12vh]'}`}>
 
         {/* Title + one line. Leaves once something is sent. */}
         <AnimatePresence initial={!reduced}>
@@ -92,7 +92,7 @@ export default function Home({
               transition={{ delay: 0.9, duration: 0.9 }}>
               {/* The logo is also the "replay the intro" button: it glows brighter on
                   hover and shows a small "↻ Replay" tooltip (index.css .logo-button). */}
-              <h1 className="text-5xl font-bold tracking-tight sm:text-7xl">
+              <h1 className="intro-title font-bold tracking-tight">
                 <button type="button" onClick={onReplay} aria-label="MemoryMesh: replay the intro"
                   className="logo-button title-glow relative cursor-pointer rounded-2xl px-2">
                   MemoryMesh
@@ -139,7 +139,7 @@ export default function Home({
       {/* "↻ Replay intro": small, see-through, with a soft pulse every few
           seconds (index.css .replay-pill). On phones only the icon shows. */}
       <button type="button" onClick={onReplay} aria-label="Replay the intro" title="Replay the intro (R)"
-        className="replay-pill fixed bottom-4 right-4 z-30 flex items-center gap-1.5 rounded-full border border-sea/25 bg-panel/60 px-3 py-2 text-sm text-muted backdrop-blur transition-colors hover:border-sea/60 hover:text-head sm:bottom-6 sm:right-6">
+        className="replay-pill safe-bottom-right fixed z-30 flex items-center gap-1.5 rounded-full border border-sea/25 bg-panel/60 px-3 py-2 text-sm text-muted backdrop-blur transition-colors hover:border-sea/60 hover:text-head">
         <span aria-hidden className="text-base leading-none">↻</span>
         <span className="hidden sm:inline">Replay intro</span>
       </button>
