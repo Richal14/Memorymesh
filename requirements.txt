@@ -20,6 +20,10 @@ python-dotenv==1.2.4
 # so this single library covers both. Only used when an API key is set.
 openai==3.60.0
 
+# PostgreSQL driver, used ONLY online (when DATABASE_URL is set, e.g. Neon).
+# Offline MemoryMesh uses the built-in sqlite3 and never imports it.
+psycopg[binary]==3.3.9
+
 # Test runner (run with: python -m pytest)
 pytest==9.2.0
 

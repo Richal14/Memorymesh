@@ -1,8 +1,10 @@
 """Shared pytest setup. pytest loads this file automatically before any test.
 
 The fixture below runs for EVERY test (autouse=True). It hides any real API
-key from your .env file, so tests never call a real LLM over the internet.
-Tests that want the LLM path turn it on explicitly with fakes.
+key and online database address from your .env file, so tests never call a
+real LLM or touch a real database over the internet. Tests that want the LLM
+path turn it on explicitly with fakes; tests/test_pg.py uses its OWN setting
+(MEMORYMESH_TEST_DATABASE_URL) and is skipped when that is empty.
 """
 
 import pytest
@@ -10,5 +12,6 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def no_real_llm(monkeypatch):
-    """Make sure no test can accidentally use a real LLM key."""
+    """Make sure no test can accidentally use a real LLM key or online database."""
     monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.delenv("DATABASE_URL", raising=False)

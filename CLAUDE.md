@@ -60,6 +60,10 @@ dev.py                  ONE command for everything: `python dev.py` starts the A
 demo_check.py           Pre-flight for presenting: plays the whole demo on a throwaway
                         DB via TestClient, prints [OK  ]/[FAIL] (ASCII) + a checklist
 DEMO.md                 The 3-minute demo script, checklist and "if it goes wrong" table
+README.md / PITCH.md    For judges. Score tables between <!-- benchmark:start/end -->
+                        markers are WRITTEN by the benchmark (never type them)
+DEPLOY.md               Step-by-step: GitHub → Neon → Render → Vercel
+render.yaml             Render Blueprint for the API (secrets: sync:false, set in dashboard)
 web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend (the
                         main UI). Talks to the API through Vite's /api proxy
   src/App.jsx           Layout (hero → split screen → How it works) + play(): the
@@ -70,7 +74,8 @@ web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend 
                         Hero, Stats, TimeTravel, Welcome (3-step intro), DemoBar,
                         FlyingFact, MemoryGraph, StoryBar + StorySummary, HowItWorks,
                         MemoryToolbar
-  src/lib/api.js        Every fetch to the backend
+  src/lib/api.js        Every fetch to the backend; withRetry (≈90 s for a sleeping server)
+  vercel.json           Vercel: build settings + /api/* rewrite to the Render API
   src/lib/look.js       Neon colours + plain-English captions
 api.py                  FastAPI backend: create_app(db_path) + module-level `app`.
                         POST /chat, POST /facts, GET /topics (?as_of=), GET /timeline,
@@ -101,7 +106,10 @@ memorymesh/
                         decision and status constants
   rules.py              decide(fact, active_memories) -> Decision. Pure, no database
   db.py                 All SQL: connect(), insert/find/close memories, log conflicts,
-                        history(), list_topics(), clear_all() (reset button only)
+                        history(), list_topics(), clear_all() (reset button only).
+                        A postgresql:// location → pg.PgConnection
+  pg.py                 PostgreSQL (online) connection that behaves like sqlite3's
+  ratelimit.py          RateLimiter (per visitor address, per minute) + client_address
   engine.py             add_fact(conn, fact): look up, decide, save, log in one transaction
   llm.py                Optional LLM engine: decide() asks an OpenAI-compatible API,
                         validates the JSON reply strictly, raises LLMError on any problem
@@ -111,7 +119,7 @@ memorymesh/
   scenarios.py          72 benchmark stories in 10 categories, with expected answers
   benchmark.py          Runs both memories on the stories; writes results.md and
                         benchmark_results.json (python -m memorymesh.benchmark)
-  demo.py               DEMO_FACTS: 12 facts that trigger every decision type;
+  demo.py               DEMO_FACTS: 15 facts that trigger every decision type;
                         DEMO_CAPTIONS: one Story mode caption per fact
 tests/
   conftest.py           Autouse fixture blanks LLM_API_KEY so no test hits a real API
@@ -129,7 +137,10 @@ tests/
   test_dependencies.py  Links, warnings, resolving, one open review per fact
   test_temporal.py      Question periods and "believed on" for any day
   test_visitors.py      Private memories: isolation, clear, ids, upgrading old databases
-  test_benchmark.py     ≥60 stories, results.md matches a fresh run, fair baseline
+  test_benchmark.py     ≥60 stories, results.md + README/PITCH scores match a fresh run
+  test_ratelimit.py     Limiter, 429s, separate addresses, input size limits, /health
+  test_pg.py            pg helpers; REAL PostgreSQL tests run only if
+                        MEMORYMESH_TEST_DATABASE_URL is set (random visitor, cleaned up)
 pytest.ini              Lets tests import memorymesh from the project root
 .claude/launch.json     Starts the app for Claude's browser preview (port 8501)
 screenshots/            Screenshots of the app (for README / pitch)
@@ -233,6 +244,36 @@ benchmark_results.json  Benchmark scores the test compares against
      browser scrolled the `overflow-hidden` panel. Log is now `relative`.
 - Starting `dev.py` twice prints a friendly "Port 8765 is already in use" and exits.
 
+### Online (Phase F): Vercel + Render + Neon
+
+- Vercel serves `web/` and rewrites `/api/*` to `https://memorymesh-api.onrender.com`
+  (`web/vercel.json`), so the browser stays same-origin: no CORS changes needed.
+  If Render gives a different address, update BOTH rewrites.
+- Render runs `uvicorn api:app` (`render.yaml`, Python 3.14.3, region singapore).
+  `DATABASE_URL` / `LLM_API_KEY` are set in Render's dashboard only.
+- `config.db_path()`: `DATABASE_URL` wins over `MEMORYMESH_DB_PATH`. `db.connect()`
+  sends postgresql:// addresses to `pg.PgConnection`, one schema per space
+  (`mm_main`, `mm_demo`; tests use `mm_test`). It mimics sqlite3: `?` → `%s`,
+  INSERT gets `RETURNING id` (lastrowid), rows by name/index/dict, `with conn:` =
+  transaction (nested = savepoint), autocommit outside it. CITEXT replaces
+  COLLATE NOCASE; DOUBLE PRECISION replaces REAL (PG's REAL rounds 0.9).
+- Neon drops idle connections: `PgConnection` reconnects and retries once, but
+  only OUTSIDE a transaction. "-pooler." is stripped from the address (a pooler
+  would mix up `SET search_path` between clients).
+- `clear_all` resets ids with `ALTER SEQUENCE … RESTART` on PostgreSQL.
+- `tests/conftest.py` deletes `DATABASE_URL`, so tests never touch the online DB.
+- Rate limits (`ratelimit.py`, middleware in `create_app`): per address
+  (first X-Forwarded-For entry), POST 60/min, everything 600/min, 429 + Retry-After
+  + friendly `detail`. `create_app(..., writes_per_minute=, reads_per_minute=)`
+  for tests. Inputs: message ≤ 2000 chars, sentence/question ≤ 500 (422).
+- `GET /health` never touches the database: Render polls it, and that would keep
+  Neon awake (using its free compute hours).
+- Frontend: `WakingUp` replaces the old "Starting up" banner (online text +
+  seconds + bar). `withRetry` shows it after 2.5 s even if the request just hangs,
+  and retries for ~90 s. Online only, an open page pings `/health` every 10 min so
+  Render (sleeps after 15 min) stays awake. `import.meta.env.DEV` picks texts.
+- `app.py` (Streamlit) stays SQLite-only (its demo uses a demo.db file).
+
 ### Dependencies (`dependencies.py`, step 5 of `engine.add_fact`)
 
 - A dependency points at a TOPIC (subject + attribute), not one memory, because the
@@ -328,7 +369,9 @@ benchmark_results.json  Benchmark scores the test compares against
 - One SQLite connection per space, guarded by a `threading.Lock`, because FastAPI
   runs sync endpoints on several threads.
 - CORS allows only `localhost` / `127.0.0.1` origins (any port), so other websites
-  can't read or erase memory. No authentication: this is a local-only server.
+  can't read or erase memory. Online, the website reaches the API through Vercel's
+  rewrite (same origin), so CORS stays this strict. No login: privacy comes from
+  the random visitor ID.
 - Tests use `create_app(str(tmp_path / "test.db"))`; importing `api` doesn't open a DB.
 - Windows PowerShell 5.1's `Invoke-RestMethod` shows the UTF-8 replies garbled
   (`â¨`); the API is fine — check in a browser or with `curl.exe`.

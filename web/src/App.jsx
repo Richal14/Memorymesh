@@ -20,6 +20,7 @@ import DemoBar from './components/DemoBar'
 import FlyingFact from './components/FlyingFact'
 import StoryBar from './components/StoryBar'
 import StorySummary from './components/StorySummary'
+import WakingUp from './components/WakingUp'
 import HowItWorks from './components/HowItWorks'
 import MemoryToolbar from './components/MemoryToolbar'
 import Welcome from './components/Welcome'
@@ -139,6 +140,15 @@ export default function App() {
       .catch((e) => { if (current) setError(e.message) })
     return () => { current = false }
   }, [space, show])
+
+  // Online only: while this page is open, say hello to the server every 10
+  // minutes. Free hosting puts the server to sleep after 15 quiet minutes, and
+  // a judge's next message would then wait a minute for it to wake up.
+  useEffect(() => {
+    if (import.meta.env.DEV) return
+    const timer = setInterval(() => { api.health().catch(() => {}) }, 10 * 60 * 1000)
+    return () => clearInterval(timer)
+  }, [])
 
   // Time travel: load the memory as it was on the chosen day.
   useEffect(() => {
@@ -563,12 +573,7 @@ export default function App() {
         </div>
         <Hero demoActive={space === 'demo'} onStartDemo={startDemo} onStartStory={startStory} />
 
-        {starting && (
-          <p role="status" className="glass mb-4 flex items-center gap-3 rounded-2xl px-4 py-3 text-white/85">
-            <span className="h-3 w-3 animate-pulse rounded-full bg-neon-cyan" />
-            ⏳ Starting up… one moment, MemoryMesh is getting ready.
-          </p>
-        )}
+        {starting && <WakingUp />}
         {error && !starting && (
           <p role="alert" className="glass mb-4 rounded-2xl px-4 py-3 text-neon-red">😵 {error}</p>
         )}

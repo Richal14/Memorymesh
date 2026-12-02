@@ -30,6 +30,10 @@ NAME = "Richal"  # who "I" means in the stories
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_MD = ROOT / "results.md"
 RESULTS_JSON = ROOT / "benchmark_results.json"
+# Documents that show the headline numbers. The numbers live between these two
+# markers and are rewritten by every run, so nobody ever types them by hand.
+DOCS_WITH_SCORES = (ROOT / "README.md", ROOT / "PITCH.md")
+START, END = "<!-- benchmark:start -->", "<!-- benchmark:end -->"
 
 
 # ---------------------------------------------------------------------------
@@ -265,17 +269,45 @@ def markdown(results: dict) -> str:
     return "\n".join(lines)
 
 
+def headline(results: dict) -> str:
+    """The short score table for README.md / PITCH.md (only from the run's numbers)."""
+    total = results["scenarios"]
+    mesh, naive = results["overall"]["memorymesh"], results["overall"]["naive"]
+    return "\n".join([
+        f"Tested on **{total} conflict stories**; both memories got exactly the same facts:",
+        "",
+        "| | Stories handled correctly |",
+        "|---|---:|",
+        f"| 🧠 **MemoryMesh** (built-in rules, no AI) | **{mesh} / {total} ({percent(mesh, total)})** |",
+        f"| 🗑️ Normal memory (the newest message wins) | {naive} / {total} ({percent(naive, total)}) |",
+        "",
+        "Every category, and the stories MemoryMesh still gets wrong, are in [results.md](results.md).",
+    ])
+
+
+def fill_scores(text: str, results: dict) -> str:
+    """Put the fresh headline between the benchmark markers in a document."""
+    if START not in text or END not in text:
+        return text
+    before, rest = text.split(START, 1)
+    after = rest.split(END, 1)[1]
+    return f"{before}{START}\n{headline(results)}\n{END}{after}"
+
+
 def main() -> None:
-    """Run, then write results.md and benchmark_results.json."""
+    """Run, then write results.md, benchmark_results.json and the README/PITCH scores."""
     results = run_benchmark()
     RESULTS_MD.write_text(markdown(results), encoding="utf-8")
     RESULTS_JSON.write_text(json.dumps(scores(results), indent=2), encoding="utf-8")
+    for doc in DOCS_WITH_SCORES:
+        if doc.exists():
+            doc.write_text(fill_scores(doc.read_text(encoding="utf-8"), results), encoding="utf-8")
     total = results["scenarios"]
     print(f"{total} scenarios, {results['checks']} checks, {results['elapsed_ms']} ms")
     for name in SYSTEMS:
         passed = results["overall"][name]
         print(f"  {name:11} {passed:3} / {total}  ({percent(passed, total)})")
-    print(f"Wrote {RESULTS_MD.name} and {RESULTS_JSON.name}")
+    print(f"Wrote {RESULTS_MD.name}, {RESULTS_JSON.name} and the scores in README.md / PITCH.md")
 
 
 if __name__ == "__main__":

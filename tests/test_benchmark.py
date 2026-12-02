@@ -82,3 +82,12 @@ def test_markdown_lists_failures_with_what_each_said(results):
     text = benchmark.markdown(results)
     assert "## Where MemoryMesh got it wrong" in text
     assert "| reject-01 | Rumour about my city | Now: Richal · lives in | Pune | Mumbai |" in text
+
+
+@pytest.mark.parametrize("doc", benchmark.DOCS_WITH_SCORES, ids=lambda d: d.name)
+def test_readme_and_pitch_show_the_fresh_scores(results, doc):
+    """README.md and PITCH.md carry the score table between markers, never typed by hand."""
+    text = doc.read_text(encoding="utf-8")
+    assert benchmark.START in text and benchmark.END in text, f"{doc.name} has no score markers"
+    assert benchmark.fill_scores(text, results) == text, (
+        f"{doc.name} scores are out of date: run  python -m memorymesh.benchmark")

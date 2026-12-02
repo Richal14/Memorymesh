@@ -1,7 +1,11 @@
 // Every call to the FastAPI backend lives here.
-// Vite forwards "/api/..." to the backend (see vite.config.js).
+// Locally, Vite forwards "/api/..." to the backend (see vite.config.js).
+// Online, Vercel does the same forwarding to the server on Render (web/vercel.json).
 
-const OFFLINE = "Can't reach the MemoryMesh backend. Start everything with: python dev.py"
+// import.meta.env.DEV is true while running locally with `python dev.py`.
+const OFFLINE = import.meta.env.DEV
+  ? "Can't reach the MemoryMesh backend. Start everything with: python dev.py"
+  : "Can't reach the MemoryMesh server right now. Please refresh the page in a minute."
 
 // ---------------------------------------------------------------------------
 // Private memory: this browser makes up a random ID once and keeps it.
@@ -38,14 +42,21 @@ function offlineError() {
 }
 
 // Try `load` again every `delayMs` while the backend can't be reached.
-// `onWaiting(true)` is called while waiting, so the page can say "Starting up…".
-export async function withRetry(load, { attempts = 20, delayMs = 1500, onWaiting = () => {} } = {}) {
+// `onWaiting(true)` is called while waiting, so the page can say "Waking up…".
+// The free online server sleeps when nobody uses it and needs up to about a
+// minute to wake up, so we keep trying for ~90 s (60 tries × 1.5 s). A request
+// that is merely SLOW (the server is waking up and holds it) also counts as
+// waiting after `slowMs`.
+export async function withRetry(load, { attempts = 60, delayMs = 1500, slowMs = 2500, onWaiting = () => {} } = {}) {
   for (let attempt = 1; ; attempt++) {
+    const slow = setTimeout(() => onWaiting(true), slowMs)
     try {
       const result = await load()
+      clearTimeout(slow)
       onWaiting(false)
       return result
     } catch (error) {
+      clearTimeout(slow)
       if (!error.offline || attempt >= attempts) { onWaiting(false); throw error }
       onWaiting(true)
       await new Promise((resolve) => setTimeout(resolve, delayMs))
@@ -78,6 +89,7 @@ const post = (path, body) =>
 
 // "space" is "main" (your memory) or "demo" (the guided demo's own memory).
 export const api = {
+  health: () => request('/health'),
   addFact: (space, sentence, source) => post(`/facts?space=${space}`, { sentence, source }),
   chat: (space, message, source) => post(`/chat?space=${space}`, { message, source }),
   topicsAsOf: (space, day) => request(`/topics?space=${space}&as_of=${day}`), // time travel

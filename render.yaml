@@ -1,0 +1,26 @@
+# Render "Blueprint": tells Render how to run the MemoryMesh API online.
+# Render reads this file when you click New → Blueprint and pick this repository.
+#
+# Secrets (DATABASE_URL, LLM_API_KEY) are NOT in this file: "sync: false" makes
+# Render ask you for them in its dashboard, where they stay private.
+services:
+  - type: web
+    name: memorymesh-api
+    runtime: python
+    plan: free
+    region: singapore            # close to India; pick the same region for Neon
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health     # Render checks this to know the server is up
+    autoDeploy: true             # every push to GitHub redeploys
+    envVars:
+      - key: PYTHON_VERSION      # same Python as on the development laptop
+        value: 3.14.3
+      - key: DATABASE_URL        # Neon's connection string (asked for, kept secret)
+        sync: false
+      - key: LLM_API_KEY         # optional: leave empty to use the rules only
+        sync: false
+      - key: MEMORYMESH_WRITES_PER_MINUTE
+        value: "60"
+      - key: MEMORYMESH_READS_PER_MINUTE
+        value: "600"

@@ -21,6 +21,11 @@ Endpoints
     POST /reviews/{id}/resolve   mark one as checked
     GET  /export      download everything in your memory as JSON
     POST /reset       erase YOUR memories in one space
+    GET  /health      is the server (and its database) up? Used by the host
+
+Online safety: every visitor (internet address) may send at most
+MEMORYMESH_WRITES_PER_MINUTE changes and MEMORYMESH_READS_PER_MINUTE requests
+per minute (see memorymesh/ratelimit.py); more get "429 Too Many Requests".
 
 "Spaces": every endpoint works on the "main" memory by default. Add
 ?space=demo to look at the demo memory instead. /demo/next always writes to
@@ -36,14 +41,16 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from memorymesh import benchmark, config, db, phrasing, service
 from memorymesh.demo import DEMO_CAPTIONS, DEMO_FACTS
 from memorymesh.engine import now_iso as engine_now
 from memorymesh.parser import ParseError
+from memorymesh.ratelimit import RateLimiter, client_address
 
 Space = Literal["main", "demo"]
 Who = Literal["me", "colleague", "website", "unknown"]
@@ -77,7 +84,7 @@ VISITOR = Depends(visitor_id)
 class FactIn(BaseModel):
     """A new fact: usually just a sentence and who said it."""
 
-    sentence: str = Field("", examples=["I moved to Pune in March 2026"])
+    sentence: str = Field("", max_length=500, examples=["I moved to Pune in March 2026"])
     source: Who = Field("me", description="Who said this: me, colleague, website or unknown.")
     name: str | None = Field(None, description="Who 'I' means. Default: MEMORYMESH_USER_NAME or Richal.")
     # Optional "Advanced" overrides, same as the app's Advanced section.
@@ -168,7 +175,7 @@ class ReviewOut(BaseModel):
 
 
 class AskIn(BaseModel):
-    question: str = Field(..., examples=["Where does Richal live?"])
+    question: str = Field(..., max_length=500, examples=["Where does Richal live?"])
     name: str | None = None
     use_llm: bool | None = None
 
@@ -190,7 +197,8 @@ class AskOut(BaseModel):
 class ChatIn(BaseModel):
     """One chat message: facts and/or a question, in plain English."""
 
-    message: str = Field(..., examples=["Hey! I moved to Pune last week and I work at TCS now."])
+    message: str = Field(..., max_length=2000,
+                         examples=["Hey! I moved to Pune last week and I work at TCS now."])
     source: Who = Field("me", description="Who said this: me, colleague, website or unknown.")
     name: str | None = None
     use_llm: bool | None = None
@@ -209,7 +217,7 @@ class ChatOut(BaseModel):
 
 
 class CompareIn(BaseModel):
-    question: str = Field(..., examples=["Where do I live?"])
+    question: str = Field(..., max_length=500, examples=["Where do I live?"])
     name: str | None = None
     use_llm: bool | None = None
 
@@ -282,10 +290,18 @@ class ResetOut(BaseModel):
 # ---------------------------------------------------------------------------
 # The app
 # ---------------------------------------------------------------------------
-def create_app(db_path: str | None = None) -> FastAPI:
-    """Build the API. Tests pass their own db_path so they never touch real data."""
+def create_app(db_path: str | None = None, writes_per_minute: int | None = None,
+               reads_per_minute: int | None = None) -> FastAPI:
+    """Build the API. Tests pass their own db_path so they never touch real data.
+
+    The rate limits default to the settings in config.py; tests pass small ones.
+    """
     main_path = db_path or config.db_path()
-    paths = {"main": main_path, "demo": str(Path(main_path).parent / "demo.db")}
+    online = db.is_postgres(main_path)
+    # SQLite: the demo gets its own file next to the main one.
+    # PostgreSQL: the same database, and db.connect() picks a schema per space.
+    paths = {"main": main_path,
+             "demo": main_path if online else str(Path(main_path).parent / "demo.db")}
     connections = {}
 
     # FastAPI may handle requests on several threads at once. One SQLite
@@ -296,7 +312,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def conn(space: str):
         """Open each space's database the first time it is needed, then reuse it."""
         if space not in connections:
-            connections[space] = db.connect(paths[space])
+            connections[space] = db.connect(paths[space], space=space)
         return connections[space]
 
     @contextmanager
@@ -333,6 +349,35 @@ def create_app(db_path: str | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # Rate limits, per visitor address. Two buckets: changes (POST) are
+    # limited more tightly than looking around (everything else).
+    writes = RateLimiter(config.writes_per_minute() if writes_per_minute is None else writes_per_minute)
+    reads = RateLimiter(config.reads_per_minute() if reads_per_minute is None else reads_per_minute)
+
+    @app.middleware("http")
+    async def rate_limit(request: Request, call_next):
+        """Refuse a request politely when this visitor sent too many this minute."""
+        who = client_address(request.headers, request.client.host if request.client else "unknown")
+        bucket = writes if request.method == "POST" else reads
+        if request.method != "OPTIONS" and not bucket.allow(who):
+            wait = bucket.retry_after(who)
+            return JSONResponse(
+                status_code=429,
+                headers={"Retry-After": str(wait)},
+                content={"detail": f"Whoa, that's a lot at once! Please wait {wait} seconds and try again."},
+            )
+        return await call_next(request)
+
+    @app.get("/health")
+    def health():
+        """Is the server up? The host calls this every few seconds.
+
+        It deliberately does NOT touch the database: the free online database
+        sleeps when unused (saving its free hours), and these checks would
+        keep it awake around the clock.
+        """
+        return {"status": "ok", "storage": "postgres" if online else "sqlite"}
 
     @app.post("/facts", response_model=FactResult, status_code=201)
     def add_fact(fact_in: FactIn, space: Space = SPACE_QUERY, visitor: str = VISITOR):

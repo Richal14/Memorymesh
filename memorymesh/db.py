@@ -1,4 +1,8 @@
-"""SQLite storage: creating tables and reading/writing memories and conflicts.
+"""Storage: creating tables and reading/writing memories and conflicts.
+
+Locally this is a SQLite file. Online (when the location is a PostgreSQL
+address, e.g. DATABASE_URL on the server) it is PostgreSQL: see pg.py, whose
+connection behaves like SQLite's, so every function below works with both.
 
 All SQL lives in this file, so the rest of the code never has to think about
 databases. Every query uses "?" placeholders: sqlite3 fills them in safely,
@@ -92,13 +96,26 @@ class Connection(sqlite3.Connection):
     owner: str = LOCAL_OWNER
 
 
-def connect(path: str = "data/memorymesh.db", owner: str = LOCAL_OWNER) -> Connection:
+def is_postgres(location: str) -> bool:
+    """True when `location` is a PostgreSQL address instead of a SQLite file path."""
+    return location.startswith(("postgres://", "postgresql://"))
+
+
+def connect(path: str = "data/memorymesh.db", owner: str = LOCAL_OWNER,
+            space: str = "main") -> Connection:
     """Open (or create) the database at `path` and make sure the tables exist.
 
     Pass ":memory:" for a throwaway database that lives only in RAM; the tests
     use this so they never touch your real data. `owner` picks whose private
     memory to use (it can be changed later by setting `conn.owner`).
+
+    `path` may also be a PostgreSQL address (postgresql://...). Then `space`
+    ("main" or "demo") picks the schema, like SQLite's separate demo.db file.
     """
+    if is_postgres(path):
+        from memorymesh.pg import PgConnection  # only needed online
+        return PgConnection(path, schema=f"mm_{space}", owner=owner)
+
     if path != ":memory:":
         # sqlite3 can create the file, but not missing folders like "data/".
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -263,10 +280,14 @@ def clear_all(conn: Connection) -> None:
         # When the database is completely empty, restart id numbering at 1 so a
         # fresh demo reads nicely. (Never while someone else still has rows.)
         if conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0] == 0:
-            conn.execute(
-                "DELETE FROM sqlite_sequence WHERE name IN "
-                "('memories', 'conflicts', 'dependencies', 'reviews')"
-            )
+            if isinstance(conn, sqlite3.Connection):
+                conn.execute(
+                    "DELETE FROM sqlite_sequence WHERE name IN "
+                    "('memories', 'conflicts', 'dependencies', 'reviews')"
+                )
+            else:  # PostgreSQL: each table's id counter is a "sequence"
+                for table in TABLES:  # fixed names from this file
+                    conn.execute(f"ALTER SEQUENCE {table}_id_seq RESTART WITH 1")
 
 
 def history(conn: Connection, subject: str, attribute: str) -> list[Memory]:

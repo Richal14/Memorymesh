@@ -348,6 +348,7 @@ export default function ChatPanel({
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
+              maxLength={2000} /* the server refuses longer messages */
               disabled={busy || locked}
               placeholder={locked ? 'Story mode is playing…' : 'Tell me something…'}
               aria-label="Tell me something, or ask a question"

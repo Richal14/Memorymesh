@@ -23,8 +23,13 @@ LLM_TIMEOUT_SECONDS = 20
 
 
 def db_path() -> str:
-    """Where the SQLite database file lives."""
-    return os.getenv("MEMORYMESH_DB_PATH") or DEFAULT_DB_PATH
+    """Where the memory is stored: a SQLite file, or a PostgreSQL address.
+
+    Online, the host sets DATABASE_URL (a postgresql://... address, kept secret
+    in the host's settings, never in the code). Locally it's a SQLite file.
+    """
+    return (os.getenv("DATABASE_URL", "").strip()
+            or os.getenv("MEMORYMESH_DB_PATH") or DEFAULT_DB_PATH)
 
 
 def llm_api_key() -> str:
@@ -45,3 +50,21 @@ def llm_base_url() -> str:
 def llm_model() -> str:
     """Name of the model to ask, e.g. "llama-3.3-70b-versatile"."""
     return os.getenv("LLM_MODEL", "").strip() or DEFAULT_LLM_MODEL
+
+
+def _int_setting(name: str, default: int) -> int:
+    """A whole-number setting; the default when it's missing or not a number."""
+    try:
+        return int(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+
+
+def writes_per_minute() -> int:
+    """Rate limit: changes (POST requests) one visitor may send per minute. 0 = no limit."""
+    return _int_setting("MEMORYMESH_WRITES_PER_MINUTE", 60)
+
+
+def reads_per_minute() -> int:
+    """Rate limit: all requests one visitor may send per minute. 0 = no limit."""
+    return _int_setting("MEMORYMESH_READS_PER_MINUTE", 600)
