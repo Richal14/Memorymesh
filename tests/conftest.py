@@ -15,6 +15,8 @@ def no_real_llm(monkeypatch):
     """Make sure no test can accidentally use a real LLM key or online database."""
     monkeypatch.setenv("LLM_API_KEY", "")
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    # Personal .env choices must not change how tests behave.
+    monkeypatch.delenv("LLM_JUDGES_CONFLICTS", raising=False)
     # The "last AI reader error" (shown by /health) must not leak between tests.
     from memorymesh import service
     service.LAST_AI_ERROR.clear()
