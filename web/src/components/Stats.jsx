@@ -5,10 +5,10 @@ import { animate, motion, useAnimationControls } from 'framer-motion'
 import { NEON } from '../lib/look'
 
 const TILES = [
-  { key: 'remembered', label: 'Remembered', hint: 'believed right now', colour: NEON.green },
+  { key: 'remembered', label: 'Remembered', hint: 'believed right now', colour: NEON.fresh },
   { key: 'updated', label: 'Updated', hint: 'moved to history', colour: NEON.sea },
-  { key: 'ignored', label: 'Ignored', hint: 'not believed (incl. repeats)', colour: NEON.red },
-  { key: 'decisions', label: 'Decisions', hint: 'conflicts resolved', colour: NEON.cyan },
+  { key: 'ignored', label: 'Ignored', hint: 'not believed (incl. repeats)', colour: NEON.bad },
+  { key: 'decisions', label: 'Decisions', hint: 'conflicts resolved', colour: NEON.both },
 ]
 
 // Shows a number that counts from its old value to the new one.
@@ -38,11 +38,11 @@ function Tile({ tile, value }) {
 
   return (
     <motion.div animate={controls} className="glass rounded-3xl px-4 py-4 text-left sm:px-5">
-      <div className="text-sm font-medium text-white/60">{tile.label}</div>
+      <div className="text-sm font-medium text-muted">{tile.label}</div>
       <div className="mt-1 text-4xl font-bold tabular-nums sm:text-5xl" style={{ color: tile.colour }}>
         <CountUp value={value} />
       </div>
-      <div className="mt-1 text-xs text-white/40">{tile.hint}</div>
+      <div className="mt-1 text-xs text-muted/70">{tile.hint}</div>
     </motion.div>
   )
 }

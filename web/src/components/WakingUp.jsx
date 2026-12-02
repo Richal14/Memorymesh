@@ -22,20 +22,20 @@ export default function WakingUp() {
   const progress = Math.min(95, Math.round((seconds / EXPECTED_SECONDS) * 100))
 
   return (
-    <div role="status" aria-live="polite" className="glass mb-4 rounded-3xl px-5 py-5 text-white/85">
-      <div className="flex items-center gap-3 text-lg font-semibold text-white">
-        <span className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-neon-cyan" />
+    <div role="status" aria-live="polite" className="glass mb-4 rounded-3xl px-5 py-5 text-head/90">
+      <div className="flex items-center gap-3 text-lg font-semibold text-head">
+        <span className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-both" />
         {online ? '😴 Waking up the server…' : '⏳ Starting up…'}
-        <span className="ml-auto text-sm font-normal tabular-nums text-white/50">{seconds} s</span>
+        <span className="ml-auto text-sm font-normal tabular-nums text-muted">{seconds} s</span>
       </div>
-      <p className="mt-2 text-sm text-white/65">
+      <p className="mt-2 text-sm text-muted">
         {online
           ? 'MemoryMesh runs on free hosting, which naps when nobody is using it. Waking up takes up to a minute, only the first time. Thanks for waiting!'
           : 'One moment, MemoryMesh is getting ready.'}
       </p>
       {online && (
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
-          <div className="h-full rounded-full bg-neon-cyan transition-[width] duration-1000 ease-linear"
+          <div className="h-full rounded-full bg-both transition-[width] duration-1000 ease-linear"
             style={{ width: `${progress}%` }} />
         </div>
       )}

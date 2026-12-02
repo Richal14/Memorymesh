@@ -43,10 +43,10 @@ export default function TimeTravel({ timeline, asOf, onChange }) {
     <section aria-label="Time travel" className="glass rounded-3xl px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="text-sm font-semibold text-white/80">🕰️ Time travel</div>
+          <div className="text-sm font-semibold text-head/90">🕰️ Time travel</div>
           <AnimatePresence mode="wait">
             <motion.div key={active ? asOf : 'now'} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
-              className={`text-lg font-bold ${active ? 'text-neon-cyan' : 'text-white'}`}>
+              className={`text-lg font-bold ${active ? 'text-both' : 'text-head'}`}>
               {active ? `What was true on ${label(asOf)}` : 'Today'}
             </motion.div>
           </AnimatePresence>
@@ -58,7 +58,7 @@ export default function TimeTravel({ timeline, asOf, onChange }) {
             className="rounded-xl bg-white/10 px-2.5 py-1.5 text-sm disabled:opacity-30" aria-label="Next change">▶</button>
           {active && (
             <button onClick={() => pick(end, true)}
-              className="rounded-xl bg-neon-cyan/20 px-3 py-1.5 text-sm font-semibold text-neon-cyan">Back to today</button>
+              className="rounded-xl bg-both/20 px-3 py-1.5 text-sm font-semibold text-both">Back to today</button>
           )}
         </div>
       </div>
@@ -79,7 +79,7 @@ export default function TimeTravel({ timeline, asOf, onChange }) {
           className="time-slider absolute inset-0 w-full"
         />
       </div>
-      <div className="mt-1 flex justify-between text-xs text-white/40">
+      <div className="mt-1 flex justify-between text-xs text-muted/70">
         <span>{label(timeline.start)}</span>
         <span>{disabled ? 'Add facts with dates to travel in time' : 'Today'}</span>
       </div>

@@ -17,7 +17,7 @@ export function summaryLine(s) {
 
 // Falling confetti: plain coloured pieces animated by Framer Motion (no library needed).
 function Confetti({ pieces = 110 }) {
-  const colours = [NEON.green, NEON.cyan, NEON.seaDeep, NEON.sea, '#facc15']
+  const colours = [NEON.fresh, NEON.both, NEON.teal, NEON.sea, '#facc15']
   // Random values are made once (useMemo), so re-renders don't reshuffle them.
   const bits = useMemo(() => Array.from({ length: pieces }, (_, i) => ({
     id: i,
@@ -55,10 +55,10 @@ function Confetti({ pieces = 110 }) {
 }
 
 const TILES = [
-  { key: 'remembered', label: 'Remembered', colour: NEON.green },
+  { key: 'remembered', label: 'Remembered', colour: NEON.fresh },
   { key: 'updated', label: 'Updated', colour: NEON.sea },
-  { key: 'ignored', label: 'Ignored', colour: NEON.red },
-  { key: 'duplicates', label: 'Duplicates caught', colour: NEON.grey },
+  { key: 'ignored', label: 'Ignored', colour: NEON.bad },
+  { key: 'duplicates', label: 'Duplicates caught', colour: NEON.known },
 ]
 
 export default function StorySummary({ summary, confetti, onReplay, onExplore, onExit }) {
@@ -78,14 +78,14 @@ export default function StorySummary({ summary, confetti, onReplay, onExplore, o
         animate={{ scale: 1, y: 0, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 220, damping: 20, delay: 0.1 }}
         className="glass w-full max-w-2xl rounded-[2rem] p-6 text-center sm:p-10"
-        style={{ background: 'rgba(16,12,32,0.85)', boxShadow: '0 0 80px -10px rgba(168,85,247,0.7)' }}
+        style={{ background: 'rgba(5,11,20,0.94)', boxShadow: '0 0 80px -10px rgba(30,200,224,0.3)' }}
       >
         <div className="text-5xl">🎉</div>
         <h2 className="mt-2 text-3xl font-extrabold sm:text-4xl">
           <span className="title-glow">Story complete!</span>
         </h2>
-        <p className="mx-auto mt-3 max-w-lg text-lg text-white/85 sm:text-xl">{summaryLine(summary)}</p>
-        <p className="mt-1 text-sm text-white/45">Every decision was explained, and nothing was deleted.</p>
+        <p className="mx-auto mt-3 max-w-lg text-lg text-head/90 sm:text-xl">{summaryLine(summary)}</p>
+        <p className="mt-1 text-sm text-muted/70">Every decision was explained, and nothing was deleted.</p>
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {TILES.map((tile, i) => (
@@ -99,20 +99,20 @@ export default function StorySummary({ summary, confetti, onReplay, onExplore, o
               <div className="text-4xl font-bold tabular-nums" style={{ color: tile.colour }}>
                 <CountUp value={summary[tile.key]} />
               </div>
-              <div className="mt-1 text-xs text-white/55">{tile.label}</div>
+              <div className="mt-1 text-xs text-muted">{tile.label}</div>
             </motion.div>
           ))}
         </div>
 
         <div className="mt-7 flex flex-col justify-center gap-2 whitespace-nowrap sm:flex-row">
           <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }} onClick={onReplay}
-            className="rounded-2xl bg-gradient-to-r from-sea-deep via-sea to-sea-light px-5 py-3 font-bold">
+            className="rounded-2xl bg-gradient-to-r from-teal via-sea to-glow px-5 py-3 font-bold">
             ↺ Watch again
           </motion.button>
           <button onClick={onExplore} className="glass rounded-2xl px-5 py-3 font-semibold">
             Explore this memory
           </button>
-          <button onClick={onExit} className="rounded-2xl px-5 py-3 text-white/60 hover:text-white">
+          <button onClick={onExit} className="rounded-2xl px-5 py-3 text-muted hover:text-head">
             Back to my memory
           </button>
         </div>

@@ -1,57 +1,68 @@
-/* Tailwind gives us utility classes like "rounded-3xl" or "text-white/70". */
+/* Tailwind gives us utility classes like "rounded-3xl" or "text-muted". */
 @import "tailwindcss";
 
-/* Theme: black + sea blue. The other colours carry MEANING (green = new or
-   updated, cyan = both true, red = ignored, grey = already known, amber =
-   needs review), so they stay the same everywhere. */
+/* Theme: black + sea blue.
+   - sea / teal / glow: the brand (main, secondary, highlights)
+   - head / muted: text (headings, supporting text)
+   - fresh / both / bad / known: what a decision means (new or updated, kept
+     both, ignored, already known); review = needs review (amber) */
 @theme {
   --font-sans: "Outfit Variable", ui-sans-serif, system-ui, sans-serif;
-  --color-ink: #020508;
-  --color-sea: #19a7e0;        /* the brand colour */
-  --color-sea-light: #7fdcff;
-  --color-sea-deep: #0b5f8f;
-  --color-neon-green: #3dffa2;
-  --color-neon-cyan: #22d3ee;
-  --color-neon-red: #ff4d6d;
-  --color-neon-grey: #a1a1b5;
+  --color-ink: #000000;     /* the background */
+  --color-panel: #050B14;   /* cards */
+  --color-sea: #1EC8E0;
+  --color-teal: #0E7C8C;
+  --color-glow: #AAF5FF;
+  --color-head: #E1FAFF;
+  --color-muted: #8FB8C4;
+  --color-fresh: #1EC8E0;
+  --color-both: #AAF5FF;
+  --color-bad: #FF5C7A;
+  --color-known: #9AA8B0;
+  --color-review: #FBBF24;
 }
 
 html { color-scheme: dark; }
 body {
   margin: 0;
   background: var(--color-ink);
-  color: #f4f4f8;
+  color: var(--color-head);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
 
-/* ---- Glassmorphism: see-through frosted cards ---------------------------- */
+/* ---- Cards: very dark navy, a thin sea-blue border ---------------------- */
 .glass {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  background: rgba(5, 11, 20, 0.82);
+  border: 1px solid rgba(30, 200, 224, 0.15);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 /* The title's soft sea-blue glow. */
 .title-glow {
-  color: #e9f8ff;
-  text-shadow: 0 0 18px rgba(25, 167, 224, 0.55), 0 0 60px rgba(25, 167, 224, 0.35);
+  color: var(--color-head);
+  text-shadow: 0 0 16px rgba(30, 200, 224, 0.35), 0 0 48px rgba(30, 200, 224, 0.2);
+}
+/* The intro title "breathes": its glow slowly grows and fades. */
+.title-breathe { animation: mm-breathe 3.2s ease-in-out infinite; }
+@keyframes mm-breathe {
+  50% { text-shadow: 0 0 22px rgba(30, 200, 224, 0.55), 0 0 70px rgba(170, 245, 255, 0.3); }
 }
 
 /* The big message box: a quiet border that glows sea blue while you type. */
 .composer {
-  background: rgba(6, 14, 20, 0.78);
-  border: 1px solid rgba(127, 220, 255, 0.16);
+  background: rgba(5, 11, 20, 0.85);
+  border: 1px solid rgba(30, 200, 224, 0.15);
   /* Frosted, because the box stays at the top while answers scroll under it. */
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   transition: border-color 0.25s, box-shadow 0.25s;
 }
 .composer:focus-within {
-  border-color: rgba(25, 167, 224, 0.85);
-  box-shadow: 0 0 0 1px rgba(25, 167, 224, 0.45), 0 0 34px rgba(25, 167, 224, 0.35);
+  border-color: rgba(30, 200, 224, 0.7);
+  box-shadow: 0 0 0 1px rgba(30, 200, 224, 0.3), 0 0 28px rgba(30, 200, 224, 0.22);
 }
 
 /* Flowing dashes on graph links. */
@@ -73,9 +84,10 @@ body {
 }
 @keyframes mm-blink { 50% { opacity: 0; } }
 
-/* Reduce motion (App.jsx sets data-motion on <html> from the device's
+/* Reduce motion (App.jsx sets data-motion on <html> from the menu switch or the device's
    "reduce motion" setting). */
 html[data-motion="reduced"] .flow,
+html[data-motion="reduced"] .title-breathe,
 html[data-motion="reduced"] .caret { animation: none; }
 
 /* Dashed dependency links in the graph ("relies on"), slowly flowing. */
@@ -96,30 +108,30 @@ html[data-motion="reduced"] .flow-dash { animation: none; }
 .time-slider::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(11,95,143,.6), rgba(25,167,224,.6));
+  background: linear-gradient(90deg, rgba(14,124,140,.6), rgba(30,200,224,.6));
 }
 .time-slider::-moz-range-track {
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(11,95,143,.6), rgba(25,167,224,.6));
+  background: linear-gradient(90deg, rgba(14,124,140,.6), rgba(30,200,224,.6));
 }
 .time-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 22px; height: 22px; margin-top: -8px;
   border-radius: 50%;
-  background: #19a7e0;
-  box-shadow: 0 0 0 4px rgba(25,167,224,.25), 0 0 18px rgba(25,167,224,.8);
+  background: #1EC8E0;
+  box-shadow: 0 0 0 4px rgba(30,200,224,.2), 0 0 14px rgba(30,200,224,.5);
 }
 .time-slider::-moz-range-thumb {
   width: 22px; height: 22px; border: 0;
   border-radius: 50%;
-  background: #19a7e0;
-  box-shadow: 0 0 0 4px rgba(25,167,224,.25), 0 0 18px rgba(25,167,224,.8);
+  background: #1EC8E0;
+  box-shadow: 0 0 0 4px rgba(30,200,224,.2), 0 0 14px rgba(30,200,224,.5);
 }
 .time-slider:disabled { cursor: not-allowed; opacity: .4; }
 
 /* ---- Keyboard focus: always clearly visible -------------------------------- */
 :focus-visible {
-  outline: 2px solid #19a7e0;
+  outline: 2px solid #1EC8E0;
   outline-offset: 2px;
 }

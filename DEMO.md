@@ -23,9 +23,11 @@ Wait for **`MemoryMesh is READY`**; the browser opens by itself at http://localh
 
 Then check by hand:
 
-- [ ] The background mesh turns slowly. If it stands still, the laptop asks for less
-      motion: Windows Settings → Accessibility → Visual effects → **Animation effects: On**,
-      then reload the page (the animations are the point of the demo).
+- [ ] The background network turns slowly. **This laptop asks for less motion**, so by
+      default it stands still: open **☰ → Settings → Reduce motion** and switch it
+      **off** (the browser remembers it). The animations are the point of the demo.
+- [ ] Want the 8-second intro for the judges? **☰ → Replay intro** right before you
+      start (it plays by itself only on the first visit in a browser session).
 - [ ] Browser zoom is 100% (`Ctrl+0`), full screen (`F11`), notifications off.
 - [ ] Laptop is charging, and the projector shows the whole page.
 - [ ] A second browser tab has `results.md` open (the backup if anything misbehaves).
@@ -65,7 +67,8 @@ and both facts appear with their cards. Then ask `Where do I live?` in the same 
 |---|---|
 | The page is empty or says it can't reach the backend | Look at the PowerShell window. If it closed, run `.\.venv\Scripts\python.exe dev.py --open` again. |
 | `Port 8765 is already in use` | MemoryMesh is already running in another window: use that one, or close it and start again. |
-| Animations don't move | The laptop asks for less motion: turn **Animation effects** on (see the checklist), reload. |
+| Animations don't move | **☰ → Settings → Reduce motion: off.** |
+| The intro is taking too long | **Skip intro ›** (top right) or press **Esc**. |
 | Story mode paused by itself | It pauses when you switch windows. Press **▶ Play**. |
 | The memory got messy during questions | **☰ → My memory → ↺ Reset to demo** restores the full story in one click. |
 | Compare says it knows nothing | Your memory is empty: **☰ → My memory → ↺ Reset to demo**, then ask again. |

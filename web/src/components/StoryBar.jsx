@@ -20,16 +20,16 @@ export default function StoryBar({ story, captionMs, onPause, onPlay, onNext, on
       aria-label="Story mode"
     >
       <div
-        className="glass rounded-[1.75rem] px-5 py-4 shadow-[0_10px_60px_-10px_rgba(25,167,224,0.5)]"
-        style={{ background: 'rgba(4,12,18,0.86)', borderColor: '#19a7e066' }}
+        className="glass rounded-[1.75rem] px-5 py-4 shadow-[0_10px_60px_-10px_rgba(30,200,224,0.5)]"
+        style={{ background: 'rgba(5,11,20,0.92)', borderColor: '#1EC8E066' }}
       >
         {/* Progress */}
         <div className="flex items-center gap-3 text-xs font-semibold uppercase tracking-widest text-sea">
           <span>▶ Story mode</span>
-          <span className="text-white/50">fact {story.current} of {story.total}</span>
+          <span className="text-muted">fact {story.current} of {story.total}</span>
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
             <motion.div
-              className="h-full rounded-full bg-gradient-to-r from-sea-deep via-sea to-sea-light"
+              className="h-full rounded-full bg-gradient-to-r from-teal via-sea to-glow"
               initial={false}
               animate={{ width: `${progress * 100}%` }}
               transition={{ duration: 0.6 }}
@@ -46,12 +46,12 @@ export default function StoryBar({ story, captionMs, onPause, onPlay, onNext, on
               animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.4 }}
-              className="text-xl font-bold leading-snug text-white sm:text-2xl"
+              className="text-xl font-bold leading-snug text-head sm:text-2xl"
             >
               {story.caption}
             </motion.p>
           </AnimatePresence>
-          <div className="mt-1 text-sm text-white/50">
+          <div className="mt-1 text-sm text-muted">
             {story.phase === 'acting' && 'Watch the memory decide…'}
             {story.phase === 'caption' && playing && 'Next fact in a moment…'}
             {!playing && 'Paused. Press ▶ to continue, or ⏭ for one fact.'}
@@ -76,7 +76,7 @@ export default function StoryBar({ story, captionMs, onPause, onPlay, onNext, on
             </button>
           ) : (
             <button onClick={onPlay}
-              className="rounded-2xl bg-gradient-to-r from-sea-deep to-sea px-4 py-2 font-bold">
+              className="rounded-2xl bg-gradient-to-r from-teal to-sea px-4 py-2 font-bold">
               ▶ Play
             </button>
           )}
@@ -84,7 +84,7 @@ export default function StoryBar({ story, captionMs, onPause, onPlay, onNext, on
             title={playing ? 'Skip the wait' : 'Play just the next fact'}>
             ⏭ Next
           </button>
-          <button onClick={onExit} className="ml-auto rounded-2xl px-3 py-2 text-white/60 hover:text-white">
+          <button onClick={onExit} className="ml-auto rounded-2xl px-3 py-2 text-muted hover:text-head">
             ✕ Exit
           </button>
         </div>

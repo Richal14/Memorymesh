@@ -27,14 +27,14 @@ export default function BrainPanel({
       <TimeTravel timeline={timeline} asOf={asOf} onChange={onTimeTravel} />
 
       {travelling && (
-        <p className="rounded-2xl bg-neon-cyan/10 px-4 py-2 text-sm text-neon-cyan" role="status">
+        <p className="rounded-2xl bg-both/10 px-4 py-2 text-sm text-both" role="status">
           🕰️ You're looking at the past. Facts that weren't true yet are hidden, and the numbers
           above are still today's.
         </p>
       )}
 
       {shown.length === 0 ? (
-        <div className="glass rounded-[1.75rem] p-8 text-center text-white/50">
+        <div className="glass rounded-[1.75rem] p-8 text-center text-muted">
           {travelling
             ? 'Nothing was known to be true on that day.'
             : 'Nothing remembered yet. Tell me something on the Home page, or press ↺ Reset to demo.'}
@@ -52,7 +52,7 @@ export default function BrainPanel({
       )}
 
       <div>
-        <h3 className="mb-3 mt-6 text-xl font-bold">Memory graph <span className="text-sm font-normal text-white/45">how every fact connects (today)</span></h3>
+        <h3 className="mb-3 mt-6 text-xl font-bold">Memory graph <span className="text-sm font-normal text-muted/70">how every fact connects (today)</span></h3>
         <MemoryGraph graph={graph} />
       </div>
     </section>

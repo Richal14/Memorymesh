@@ -45,7 +45,7 @@ function NowChip({ line, event }) {
   if (alarm) animate = { opacity: 1, x: [0, -8, 8, -6, 6, 0], scale: [1, 1.05, 1], transition: { duration: 0.7, delay: 0.3 } }
 
   const review = line.needs_review && !leaving
-  const colour = leaving ? NEON.grey : review ? NEON.amber : NEON.green
+  const colour = leaving ? NEON.known : review ? NEON.review : NEON.fresh
   const glowing = pop || pulse || snap || alarm
 
   return (
@@ -60,7 +60,7 @@ function NowChip({ line, event }) {
       style={{
         borderColor: colour + '88',
         background: `linear-gradient(135deg, ${colour}22, ${colour}08)`,
-        boxShadow: glowing ? glow(snap ? NEON.cyan : colour, 0.8) : glow(colour, 0.18),
+        boxShadow: glowing ? glow(snap ? NEON.both : colour, 0.8) : glow(colour, 0.18),
       }}
     >
       <div className="flex items-center gap-2 text-lg font-bold" style={{ color: colour }}>
@@ -88,17 +88,17 @@ function NowChip({ line, event }) {
           transition={{ duration: 0.8, ease: 'easeOut' }}
         />
       </div>
-      <div className="mt-1 text-xs text-white/50">
+      <div className="mt-1 text-xs text-muted">
         {line.note}
-        {confirmations > 0 && <span className="ml-1 text-white/70">· confirmed {confirmations + 1}×</span>}
+        {confirmations > 0 && <span className="ml-1 text-muted">· confirmed {confirmations + 1}×</span>}
       </div>
       {/* Dependencies: what this fact relies on, and a warning if that changed. */}
       {line.depends_on && (
-        <div className="mt-1 text-xs text-white/55">🔗 relies on {line.depends_on}</div>
+        <div className="mt-1 text-xs text-muted">🔗 relies on {line.depends_on}</div>
       )}
       {review && (
         <div className="mt-1.5 rounded-lg px-2 py-1 text-xs font-semibold"
-          style={{ background: NEON.amber + '22', color: NEON.amber }} role="status">
+          style={{ background: NEON.review + '22', color: NEON.review }} role="status">
           Needs review: {line.review?.replace(/^⚠️\s*/, '')}
         </div>
       )}
@@ -114,7 +114,7 @@ function Link({ draw }) {
   return (
     <motion.div
       className="ml-10 h-4 w-[3px] self-start rounded-full @sm:ml-0 @sm:h-[3px] @sm:w-10 @sm:self-center"
-      style={{ background: NEON.cyan, boxShadow: `0 0 12px ${NEON.cyan}`, originX: 0, originY: 0 }}
+      style={{ background: NEON.both, boxShadow: `0 0 12px ${NEON.both}`, originX: 0, originY: 0 }}
       initial={draw ? { scale: 0 } : false}
       animate={{ scale: 1 }}
       transition={{ duration: 0.5, delay: draw ? 0.25 : 0 }}
@@ -136,10 +136,10 @@ function SpotlightChip({ line, event }) {
         : { opacity: 1, scale: 1, x: [0, -14, 14, -10, 10, -5, 5, 0], transition: { duration: 0.6 } }}
       transition={SPRING}
       className="rounded-2xl border px-4 py-2.5"
-      style={{ borderColor: NEON.red, background: `${NEON.red}1f`, boxShadow: hidden ? 'none' : glow(NEON.red, 0.7) }}
+      style={{ borderColor: NEON.bad, background: `${NEON.bad}1f`, boxShadow: hidden ? 'none' : glow(NEON.bad, 0.7) }}
     >
-      <div className="text-lg font-bold" style={{ color: NEON.red }}>🚫 {line.value}</div>
-      <div className="text-sm font-semibold text-white/85">Ignored: {shortReason(line.note)}</div>
+      <div className="text-lg font-bold" style={{ color: NEON.bad }}>🚫 {line.value}</div>
+      <div className="text-sm font-semibold text-head/90">Ignored: {shortReason(line.note)}</div>
     </motion.div>
   )
 }
@@ -153,9 +153,9 @@ function HistoryItem({ line }) {
       transition={SPRING}
       className="relative flex flex-wrap items-baseline gap-x-2 pl-5"
     >
-      <span className="absolute left-0 top-[0.55em] h-2 w-2 rounded-full bg-neon-grey/70" />
-      <span className="font-semibold text-neon-grey line-through decoration-2">{line.value}</span>
-      <span className="text-xs text-white/40">{line.note}</span>
+      <span className="absolute left-0 top-[0.55em] h-2 w-2 rounded-full bg-known/70" />
+      <span className="font-semibold text-known line-through decoration-2">{line.value}</span>
+      <span className="text-xs text-muted/70">{line.note}</span>
     </motion.li>
   )
 }
@@ -170,17 +170,17 @@ function IgnoredItem({ line, index }) {
       animate={{ opacity: 0.6, scale: 0.94, rotate: index % 2 ? 1.5 : -1.5 }}
       transition={SPRING}
       className="rounded-xl border px-3 py-1.5 text-sm"
-      style={{ borderColor: NEON.red + '55', background: NEON.red + '12' }}
+      style={{ borderColor: NEON.bad + '55', background: NEON.bad + '12' }}
       title={line.note}
     >
-      <span className="font-semibold" style={{ color: NEON.red }}>✗ {line.value}</span>
-      <span className="ml-2 text-white/50">{shortReason(line.note)}</span>
+      <span className="font-semibold" style={{ color: NEON.bad }}>✗ {line.value}</span>
+      <span className="ml-2 text-muted">{shortReason(line.note)}</span>
     </motion.div>
   )
 }
 
 function SectionLabel({ children }) {
-  return <div className="mb-2 mt-4 text-xs font-semibold uppercase tracking-widest text-white/40">{children}</div>
+  return <div className="mb-2 mt-4 text-xs font-semibold uppercase tracking-widest text-muted/70">{children}</div>
 }
 
 // ---------------------------------------------------------------------------
@@ -203,7 +203,7 @@ export default function TopicCard({ topic, event }) {
   const chipEvent = mine || (warned ? { stage: 'landed', warnings: event.warnings } : null)
 
   const caption = warned ? warned.message : captionFor(mine, lines)
-  const accent = warned ? NEON.amber : mine ? neonFor(mine.card.colour) : null
+  const accent = warned ? NEON.review : mine ? neonFor(mine.card.colour) : null
 
   return (
     <motion.article
@@ -214,7 +214,7 @@ export default function TopicCard({ topic, event }) {
       className="glass rounded-[1.75rem] p-5"
       style={accent ? { boxShadow: glow(accent, 0.25), borderColor: accent + '55' } : undefined}
     >
-      <motion.h3 layout="position" className="text-xl font-bold text-white">{topic.title}</motion.h3>
+      <motion.h3 layout="position" className="text-xl font-bold text-head">{topic.title}</motion.h3>
 
       {/* Plain-English caption of what just happened here. */}
       <AnimatePresence mode="wait">
@@ -241,7 +241,7 @@ export default function TopicCard({ topic, event }) {
       <SectionLabel>Now</SectionLabel>
       <div className="@container">
       <div className="flex flex-col @sm:flex-row @sm:flex-wrap @sm:items-stretch @sm:gap-y-2">
-        {current.length === 0 && <span className="text-white/40">Nothing believed right now.</span>}
+        {current.length === 0 && <span className="text-muted/70">Nothing believed right now.</span>}
         {current.map((line, i) => {
           const next = current[i + 1]
           const nextHidden = next && mine?.memoryId === next.id && mine.stage === 'arriving'

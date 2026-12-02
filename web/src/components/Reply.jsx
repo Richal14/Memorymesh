@@ -39,10 +39,10 @@ export function ResultCard({ result }) {
       <div className="text-lg font-semibold" style={{ color: colour }}>
         {result.card.icon} {result.card.title}
       </div>
-      <div className="mt-0.5 text-white/75">{result.card.detail}</div>
+      <div className="mt-0.5 text-head/90">{result.card.detail}</div>
       {result.warnings?.map((w) => (
         <div key={w.memory_id} className="mt-2 rounded-xl px-3 py-1.5 text-sm font-semibold"
-          style={{ background: NEON.amber + '1f', color: NEON.amber }} role="alert">
+          style={{ background: NEON.review + '1f', color: NEON.review }} role="alert">
           {w.message}
         </div>
       ))}
@@ -53,14 +53,15 @@ export function ResultCard({ result }) {
 export function AnswerBubble({ answer, instant }) {
   const [typed, setTyped] = useState(instant)
   return (
-    <div className="flex items-start gap-3">
-      <div aria-hidden className="mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sea-deep to-sea text-sm">🧠</div>
+    // id="answer": the background network sends its light pulses here.
+    <div id="answer" className="flex items-start gap-3">
+      <div aria-hidden className="mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-teal to-sea text-sm">🧠</div>
       <div className="glass min-w-0 flex-1 rounded-3xl rounded-tl-md px-5 py-4">
-        <p className="text-lg text-white/95">
+        <p className="text-lg text-head/90">
           <Typewriter text={answer.answer} instant={instant} onDone={() => setTyped(true)} />
         </p>
         {typed && answer.based_on_text && (
-          <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-1.5 text-sm text-white/45">
+          <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-1.5 text-sm text-muted/70">
             📎 {answer.based_on_text}
           </motion.p>
         )}
@@ -75,24 +76,24 @@ export function CompareCard({ compare }) {
     <div className="space-y-2">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-3xl px-5 py-4"
-          style={{ background: differs ? NEON.red + '18' : 'rgba(255,255,255,0.05)',
-                   boxShadow: differs ? `inset 0 0 0 1px ${NEON.red}55` : 'none' }}>
-          <div className="text-sm font-semibold text-white/55">🗑️ Normal memory</div>
-          <div className="mt-1 text-lg" style={{ color: differs ? NEON.red : undefined }}>{compare.naive.answer}</div>
+          style={{ background: differs ? NEON.bad + '18' : 'rgba(255,255,255,0.05)',
+                   boxShadow: differs ? `inset 0 0 0 1px ${NEON.bad}55` : 'none' }}>
+          <div className="text-sm font-semibold text-muted">🗑️ Normal memory</div>
+          <div className="mt-1 text-lg" style={{ color: differs ? NEON.bad : undefined }}>{compare.naive.answer}</div>
           {compare.naive.based_on_text && (
-            <div className="mt-1 text-sm text-white/40">{compare.naive.based_on_text}</div>
+            <div className="mt-1 text-sm text-muted/70">{compare.naive.based_on_text}</div>
           )}
         </div>
         <div className="rounded-3xl px-5 py-4"
-          style={{ background: NEON.green + '14', boxShadow: `inset 0 0 0 1px ${NEON.green}55` }}>
-          <div className="text-sm font-semibold text-white/55">🧠 MemoryMesh</div>
-          <div className="mt-1 text-lg" style={{ color: NEON.green }}>{compare.memorymesh.answer}</div>
+          style={{ background: NEON.fresh + '14', boxShadow: `inset 0 0 0 1px ${NEON.fresh}55` }}>
+          <div className="text-sm font-semibold text-muted">🧠 MemoryMesh</div>
+          <div className="mt-1 text-lg" style={{ color: NEON.fresh }}>{compare.memorymesh.answer}</div>
           {compare.memorymesh.based_on_text && (
-            <div className="mt-1 text-sm text-white/40">{compare.memorymesh.based_on_text}</div>
+            <div className="mt-1 text-sm text-muted/70">{compare.memorymesh.based_on_text}</div>
           )}
         </div>
       </div>
-      <p className="text-sm text-white/55">
+      <p className="text-sm text-muted">
         {differs
           ? '⚖️ Different answers: the normal memory just trusts the last thing it heard.'
           : '⚖️ Same answer here: this one is easy for both.'}
@@ -105,7 +106,7 @@ export function Thinking() {
   return (
     <div className="flex items-center gap-1.5 px-2 py-3" role="status" aria-label="MemoryMesh is thinking">
       {[0, 1, 2].map((i) => (
-        <motion.span key={i} className="h-2.5 w-2.5 rounded-full bg-sea-light/70"
+        <motion.span key={i} className="h-2.5 w-2.5 rounded-full bg-glow/70"
           animate={{ y: [0, -6, 0], opacity: [0.4, 1, 0.4] }}
           transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.15 }} />
       ))}

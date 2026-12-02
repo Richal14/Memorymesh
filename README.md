@@ -5,7 +5,9 @@ Built for SpectoV SNH'26, challenge **SNH-AI-03** (conflict-aware long-term memo
 
 **▶ Live demo:** _link added after deployment_ · works on phones · no sign-up
 
-![MemoryMesh: one box in front of a sea-blue neural mesh](screenshots/redesign-1-front-page.jpg)
+![The intro: a sea-blue neural network forms a sphere](screenshots/intro-7s.jpg)
+
+![MemoryMesh: one box in front of the network](screenshots/main-desktop.jpg)
 
 ![After a fact: what changed, and the topic's story](screenshots/redesign-2-after-a-fact.jpg)
 

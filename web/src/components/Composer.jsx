@@ -55,7 +55,7 @@ function VoiceButton({ onText, onError, disabled }) {
   return (
     <motion.button type="button" onClick={toggle} disabled={disabled} whileTap={{ scale: 0.9 }}
       aria-label={listening ? 'Stop listening' : 'Speak instead of typing'} aria-pressed={listening}
-      className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-white/70 hover:bg-white/10 hover:text-white disabled:opacity-40">
+      className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-muted hover:bg-white/10 hover:text-head disabled:opacity-40">
       {listening && (
         <motion.span className="absolute inset-0 rounded-full" style={{ boxShadow: glow(NEON.sea, 0.9) }}
           animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.2, repeat: Infinity }} />
@@ -90,26 +90,26 @@ export default function Composer({ onSend, busy, locked, inputRef, autoFocus = f
           autoFocus={autoFocus}
           placeholder={locked ? 'Story mode is playing…' : 'Tell me something, or ask…'}
           aria-label="Tell me something, or ask a question"
-          className="w-full bg-transparent px-1 text-lg text-white placeholder:text-white/35 focus:outline-none sm:text-xl"
+          className="w-full bg-transparent px-1 text-lg text-head placeholder:text-muted/70 focus:outline-none sm:text-xl"
         />
         <div className="mt-2 flex items-center gap-1">
-          <label className="flex min-w-0 items-center gap-1.5 text-xs text-white/40">
+          <label className="flex min-w-0 items-center gap-1.5 text-xs text-muted/70">
             <span className="hidden sm:inline">Who said this?</span>
             <span className="sr-only sm:hidden">Who said this?</span>
             <select value={source} onChange={(e) => setSource(e.target.value)} disabled={busy || locked}
-              className="cursor-pointer rounded-full bg-white/5 px-2.5 py-1 text-xs text-white/70 hover:bg-white/10 focus:outline-none [&>option]:bg-ink">
+              className="cursor-pointer rounded-full bg-white/5 px-2.5 py-1 text-xs text-muted hover:bg-white/10 focus:outline-none [&>option]:bg-ink">
               {SOURCES.map((s) => <option key={s.id} value={s.id}>{s.icon} {s.label}</option>)}
             </select>
           </label>
           <span className="flex-1" />
           <VoiceButton onText={setText} onError={setVoiceError} disabled={busy || locked} />
           <motion.button whileTap={{ scale: 0.92 }} disabled={busy || locked || !text.trim()} aria-label="Send"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-sea text-lg font-bold text-ink transition-opacity disabled:bg-white/10 disabled:text-white/30">
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-sea text-lg font-bold text-ink transition-opacity disabled:bg-white/10 disabled:text-muted/70">
             ↑
           </motion.button>
         </div>
       </form>
-      {voiceError && <p className="mt-2 px-2 text-sm text-neon-red" role="alert">🎤 {voiceError}</p>}
+      {voiceError && <p className="mt-2 px-2 text-sm text-bad" role="alert">🎤 {voiceError}</p>}
 
       {/* Example chips: one tap sends them (each with its own "who said it"). */}
       {examples.length > 0 && (
@@ -117,7 +117,7 @@ export default function Composer({ onSend, busy, locked, inputRef, autoFocus = f
           {examples.map((example) => (
             <button key={example.text} type="button" onClick={() => send(example.text, example.source)}
               disabled={busy || locked}
-              className="rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-sm text-white/65 transition-colors hover:border-sea/50 hover:text-white disabled:opacity-40">
+              className="rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-sm text-muted transition-colors hover:border-sea/50 hover:text-head disabled:opacity-40">
               {example.text}
             </button>
           ))}

@@ -1,25 +1,31 @@
 // Colours and plain-English words shared by the components.
 
-// One neon colour per kind of decision.
+// The palette: black + sea blue. Each decision has ONE colour that means the
+// same thing everywhere (cards, chips, numbers, the graph):
+//   fresh = new or updated (sea blue)   both = kept both (light cyan)
+//   bad   = ignored (soft red)          known = already known (grey)
+//   review = needs review: something it relies on changed (amber)
+// (Called NEON for history; the glows are deliberately soft now.)
 export const NEON = {
-  green: '#3dffa2', // new or updated
-  cyan: '#22d3ee', // kept both
-  red: '#ff4d6d', // ignored
-  grey: '#a1a1b5', // already known
-  sea: '#19a7e0', // the brand colour (sea blue)
-  seaLight: '#7fdcff',
-  seaDeep: '#0b5f8f',
-  amber: '#fbbf24', // needs review (something it relies on changed)
+  fresh: '#1EC8E0',
+  both: '#AAF5FF',
+  bad: '#FF5C7A',
+  known: '#9AA8B0',
+  review: '#FBBF24',
+  sea: '#1EC8E0', // the brand colour
+  glow: '#AAF5FF', // highlights and glows
+  teal: '#0E7C8C', // secondary elements
 }
 
 // The backend's card colours -> our neon colours ("blue" means "kept both").
 export function neonFor(cardColour) {
-  return { green: NEON.green, blue: NEON.cyan, red: NEON.red, grey: NEON.grey }[cardColour] || NEON.sea
+  return { green: NEON.fresh, blue: NEON.both, red: NEON.bad, grey: NEON.known }[cardColour] || NEON.sea
 }
 
 // A soft glow in a colour, for box-shadow.
+// Kept soft on purpose: at most ~60% of the old strength, no harsh neon.
 export const glow = (hex, strength = 0.45) =>
-  `0 0 0 1px ${hex}55, 0 0 28px ${hex}${Math.round(strength * 255).toString(16).padStart(2, '0')}`
+  `0 0 0 1px ${hex}40, 0 0 24px ${hex}${Math.round(strength * 0.6 * 255).toString(16).padStart(2, '0')}`
 
 // A stable key for a topic, matching how the backend groups them.
 export const topicKey = (topic) => `${topic.subject.toLowerCase()}|${topic.attribute}`

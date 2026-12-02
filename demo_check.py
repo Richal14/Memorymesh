@@ -113,8 +113,8 @@ def _finish() -> int:
     for description in failed:
         print(f"  - {description}")
     print("\nNow check by hand (see DEMO.md):\n"
-          "  - python dev.py --open   then the background mesh turns slowly (else: turn on\n"
-          "    Windows 'Animation effects' and reload)\n"
+          "  - python dev.py --open   then the background network turns slowly (else:\n"
+          "    Menu > Settings > Reduce motion: off)\n"
           "  - Menu > My memory > Reset to demo (Compare needs it), then Menu > Home\n"
           "  - Browser zoom 100%, notifications off, laptop charging\n"
           "  - Have a second tab with results.md, in case Wi-Fi or the projector misbehaves\n")

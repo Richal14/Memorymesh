@@ -1,184 +1,486 @@
-// The faint sea-blue "neural mesh" behind every page.
+// The sea-blue neural network: the 8-second intro AND the background behind the app.
 //
-// About 90 dots sit on an invisible ball. Each dot is linked to its 3 nearest
-// neighbours, and the ball turns slowly. It's drawn on a <canvas> (one picture
-// redrawn ~60 times a second), which is much cheaper than 90 HTML elements.
+// It is ONE drawing on a <canvas> (one picture redrawn ~60 times a second),
+// so the intro's sphere can really shrink into the background instead of
+// being swapped for a copy. About 100 dots are few enough to draw by hand,
+// so no 3D library is needed and the page stays light.
 //
-//  - Intro: when the page opens, the dots and links fade in one after another,
-//    as if the network were waking up.
-//  - Thinking: while MemoryMesh works on a message, little lights travel along
-//    the links (`thinking` = true).
-//  - Reduce motion (device setting): no turning, no travelling lights; the mesh
-//    is drawn once, a little brighter while thinking.
+// Intro timeline (seconds, see INTRO below):
+//   0–0.5   black
+//   0.5–2   dots fade in one by one and drift slowly
+//   1.5–3.5 dots that are close get linked by thin lines (closer = brighter)
+//   3–6     the dots glide onto a slowly turning ball ("Fibonacci sphere");
+//           dots at the back are smaller and dimmer, which gives depth
+//   6.5+    light pulses run along the lines; each dot they reach flashes
+//   8       the ball shrinks into the background (the title is HTML: Intro.jsx)
+//
+// Afterwards it reacts to the app (see lib/meshBus.js): a new fact flies in
+// as a new dot, an ignored fact makes a red spark, and an answer pulls light
+// pulses towards itself. With "reduce motion" it is drawn once, standing still.
 import { useEffect, useRef } from 'react'
+import { introClock, onMeshEvent } from '../lib/meshBus'
 
-const COUNT = 90 // dots
-const LINKS_PER_DOT = 3
-const TURN_SPEED = 0.05 // radians per second: one full turn in about 2 minutes
-const INTRO_MS = 2200
-const SEA = '25, 167, 224' // sea blue, as "r, g, b" for rgba()
-const LIGHT = '127, 220, 255'
+export const INTRO = {
+  appearFrom: 0.5, appearTo: 2.0,
+  linksFrom: 1.5, linksTo: 3.5,
+  morphFrom: 3.0, morphTo: 6.0,
+  pulsesFrom: 6.5,
+  end: 8.0,
+}
+const OUTRO = 1.2 // seconds for the ball to shrink into the background
 
-// Dots spread evenly over a ball (the "Fibonacci sphere" trick).
-function makeDots() {
-  const dots = []
+const COUNT = 100 // dots in the ball
+const MAX_DOTS = 170 // facts add dots; beyond this, a dot just flashes instead
+const LINK = 0.48 // dots closer than this (ball radius = 1) are linked
+const BG_ALPHA = 0.5 // the background is faint, so it never distracts
+const SEA = '30, 200, 224' // #1EC8E0 as "r, g, b" for rgba()
+const GLOW = '170, 245, 255' // #AAF5FF
+const BAD = '255, 92, 122' // #FF5C7A
+
+const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v))
+const lerp = (a, b, k) => a + (b - a) * k
+const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2) // smooth start and stop
+const rand = (lo, hi) => lo + Math.random() * (hi - lo)
+
+// Points spread evenly over a ball (the "Fibonacci sphere" trick).
+function fibonacci(n) {
   const golden = Math.PI * (3 - Math.sqrt(5))
-  for (let i = 0; i < COUNT; i++) {
-    const y = 1 - (i / (COUNT - 1)) * 2
+  return Array.from({ length: n }, (_, i) => {
+    const y = 1 - (i / (n - 1)) * 2
     const r = Math.sqrt(1 - y * y)
-    dots.push({ x: Math.cos(golden * i) * r, y, z: Math.sin(golden * i) * r })
-  }
-  return dots
-}
-
-// Link every dot to its nearest neighbours (each pair only once).
-function makeLinks(dots) {
-  const seen = new Set()
-  const links = []
-  dots.forEach((a, i) => {
-    dots
-      .map((b, j) => ({ j, d: (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2 }))
-      .filter((n) => n.j !== i)
-      .sort((p, q) => p.d - q.d)
-      .slice(0, LINKS_PER_DOT)
-      .forEach(({ j }) => {
-        const key = i < j ? `${i}-${j}` : `${j}-${i}`
-        if (!seen.has(key)) { seen.add(key); links.push([i, j]) }
-      })
+    return [Math.cos(golden * i) * r, y, Math.sin(golden * i) * r]
   })
-  return links
 }
 
-export default function NeuralMesh({ thinking = false, reduced = false }) {
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+// A soft round light, drawn once and then stamped (much faster than a gradient per frame).
+function makeSprite(rgb) {
+  const sprite = document.createElement('canvas')
+  sprite.width = sprite.height = 64
+  const g = sprite.getContext('2d')
+  const gradient = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  gradient.addColorStop(0, `rgba(${rgb}, 1)`)
+  gradient.addColorStop(0.35, `rgba(${rgb}, 0.45)`)
+  gradient.addColorStop(1, `rgba(${rgb}, 0)`)
+  g.fillStyle = gradient
+  g.fillRect(0, 0, 64, 64)
+  return sprite
+}
+
+// A new dot: where it sits on the ball, and where it drifts during the intro.
+function makeDot(spherePoint, aspect) {
+  return {
+    sp: spherePoint,
+    f: [rand(-1.7, 1.7) * Math.max(1, aspect), rand(-1.15, 1.15), rand(-1, 1)],
+    v: [rand(-0.04, 0.04), rand(-0.04, 0.04), rand(-0.03, 0.03)],
+    appear: INTRO.appearFrom + (INTRO.appearTo - INTRO.appearFrom - 0.3) * Math.random(),
+    morphDelay: rand(0, 0.8),
+    flash: 0,
+    joinFrom: null, // a new fact: the screen point it flies in from
+    born: 0,
+  }
+}
+
+// Link a dot to every dot near it on the ball.
+function linkDot(dots, links, index) {
+  dots.forEach((other, j) => {
+    if (j === index) return
+    const d = dist(dots[index].sp, other.sp)
+    if (d < LINK) links.push({ a: index, b: j, d })
+  })
+}
+
+// Shortest route along the lines from `from` to `to` (breadth-first search).
+function route(neighbours, from, to) {
+  const previous = new Map([[from, -1]])
+  const queue = [from]
+  while (queue.length) {
+    const here = queue.shift()
+    if (here === to) break
+    for (const next of neighbours[here] || []) {
+      if (!previous.has(next)) { previous.set(next, here); queue.push(next) }
+    }
+  }
+  if (!previous.has(to)) return null
+  const path = []
+  for (let at = to; at !== -1; at = previous.get(at)) path.unshift(at)
+  return path
+}
+
+export default function NeuralMesh({ intro = false, introKey = 0, reduced = false, thinking = false, freezeAt = null }) {
   const canvasRef = useRef(null)
+  const introRef = useRef(intro)
+  introRef.current = intro
   const thinkingRef = useRef(thinking)
   thinkingRef.current = thinking
-  const redraw = useRef(() => {})
+  const redrawRef = useRef(() => {})
+  const lightRef = useRef(null) // the soft light behind the ball
 
   useEffect(() => {
     const canvas = canvasRef.current
     const ctx = canvas.getContext('2d')
-    const dots = makeDots()
-    const links = makeLinks(dots)
-    const started = performance.now()
-    let pulses = [] // lights travelling along links: { link, t, speed }
-    let lastSpawn = 0
-    let angle = 0.6
-    let previous = started
-    let frame = 0
+    const sprites = { glow: makeSprite(GLOW), sea: makeSprite(SEA), bad: makeSprite(BAD) }
     let width = 0
     let height = 0
+
+    // Everything that changes over time lives in this one object.
+    const S = {
+      mode: introRef.current ? 'intro' : 'background', // → 'outro' → 'background'
+      t: introRef.current ? (freezeAt ?? 0) : INTRO.end, // intro time
+      clock: 0, // real seconds since start (pauses with the tab)
+      outroAt: 0,
+      angle: 0.4,
+      dots: [],
+      links: [], // { a, b, d } between dots that are close on the ball
+      neighbours: [],
+      screen: [], // each dot's last position on screen
+      pulses: [], // { path, hop, k, target }
+      beams: [], // { dot, x, y, life }: the last stretch of a pulse to the answer
+      sparks: [], // red sparks of an ignored fact
+      nextAmbient: 0,
+    }
+
+    function rebuildNeighbours() {
+      S.neighbours = S.dots.map(() => [])
+      S.links.forEach(({ a, b }) => { S.neighbours[a].push(b); S.neighbours[b].push(a) })
+    }
+
+    function setUp() {
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight)
+      S.dots = fibonacci(COUNT).map((p) => makeDot(p, aspect))
+      S.links = []
+      S.dots.forEach((_, i) => S.dots.forEach((__, j) => {
+        if (j > i) {
+          const d = dist(S.dots[i].sp, S.dots[j].sp)
+          if (d < LINK) S.links.push({ a: i, b: j, d })
+        }
+      }))
+      rebuildNeighbours()
+    }
 
     function resize() {
       const ratio = Math.min(window.devicePixelRatio || 1, 2)
       width = window.innerWidth
       height = window.innerHeight
-      canvas.width = width * ratio
-      canvas.height = height * ratio
+      canvas.width = Math.round(width * ratio)
+      canvas.height = Math.round(height * ratio)
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     }
 
-    // Turn a dot on the ball into a point on the screen (with a bit of perspective).
-    function project(dot, radius, cx, cy) {
-      const cos = Math.cos(angle)
-      const sin = Math.sin(angle)
-      const x = dot.x * cos - dot.z * sin
-      const z0 = dot.x * sin + dot.z * cos
-      const tilt = 0.35 // look at the ball slightly from above
-      const y = dot.y * Math.cos(tilt) - z0 * Math.sin(tilt)
-      const z = dot.y * Math.sin(tilt) + z0 * Math.cos(tilt)
-      const scale = 2.6 / (2.6 - z)
-      return { x: cx + x * radius * scale, y: cy + y * radius * scale, depth: (z + 1) / 2 }
+    // 1 while the intro plays, 0 in the background, in between while shrinking.
+    function introLevel() {
+      if (S.mode === 'intro') return 1
+      if (S.mode === 'outro') return 1 - ease(clamp((S.clock - S.outroAt) / OUTRO))
+      return 0
     }
 
-    function draw(now) {
-      const intro = reduced ? 1 : Math.min(1, (now - started) / INTRO_MS)
-      const busy = thinkingRef.current
-      const radius = Math.min(width, height) * (width < 640 ? 0.48 : 0.4)
+    // ---- Drawing one frame ---------------------------------------------------
+    function draw() {
+      const level = introLevel()
+      const small = width < 640
+      const radius = lerp(Math.min(width, height) * (small ? 0.46 : 0.4), Math.min(width, height) * (small ? 0.4 : 0.34), level)
       const cx = width / 2
-      const cy = height * 0.46
-      const points = dots.map((d) => project(d, radius, cx, cy))
+      const cy = lerp(height * 0.46, height * 0.5, level)
+      const fade = lerp(BG_ALPHA, 1, level) * (thinkingRef.current ? 1.35 : 1)
+      const t = S.t
+      const cos = Math.cos(S.angle)
+      const sin = Math.sin(S.angle)
+      const outroMorph = S.mode === 'outro' ? ease(clamp((S.clock - S.outroAt) / 0.8)) : 0
+      const px = clamp(radius / 320, 0.75, 1.4) // dot size follows the ball's size
+
+      // Where each dot is: drifting (intro) → on the turning ball.
+      const world = []
+      const alpha = []
+      S.screen = S.dots.map((dot) => {
+        const [sx, sy, sz] = dot.sp
+        const x0 = sx * cos - sz * sin
+        const z0 = sx * sin + sz * cos
+        const tilt = 0.35 // seen slightly from above
+        let p = [x0, sy * Math.cos(tilt) - z0 * Math.sin(tilt), sy * Math.sin(tilt) + z0 * Math.cos(tilt)]
+        let a = 1
+        if (S.mode !== 'background') {
+          const morph = Math.max(ease(clamp((t - INTRO.morphFrom - dot.morphDelay) / (INTRO.morphTo - INTRO.morphFrom - 0.8))), outroMorph)
+          if (morph < 1) {
+            const drift = dot.f.map((v, i) => v + dot.v[i] * t)
+            p = p.map((v, i) => lerp(drift[i], v, morph))
+          }
+          a = Math.max(clamp((t - dot.appear) / 0.35), outroMorph)
+        }
+        world.push(p)
+        const z = clamp(p[2], -1.4, 1.4)
+        const scale = 2.8 / (2.8 - z)
+        let x = cx + p[0] * radius * scale
+        let y = cy + p[1] * radius * scale
+        // A new fact's dot flies in from where it was told.
+        if (dot.joinFrom) {
+          const k = ease(clamp((S.clock - dot.born) / 0.9))
+          x = lerp(dot.joinFrom.x, x, k)
+          y = lerp(dot.joinFrom.y, y, k)
+          a *= 0.3 + 0.7 * k
+          if (k >= 1) dot.joinFrom = null
+        }
+        alpha.push(a)
+        return { x, y, depth: clamp((z + 1) / 2), joining: !!dot.joinFrom }
+      })
 
       ctx.clearRect(0, 0, width, height)
-      const glowUp = busy ? 1.6 : 1
+      ctx.lineWidth = 1
+      // The intro starts completely black: the soft light rises with the ball.
+      if (lightRef.current) {
+        const light = S.mode === 'intro' ? clamp((t - INTRO.morphFrom) / (INTRO.morphTo - INTRO.morphFrom)) : 1
+        lightRef.current.style.opacity = light
+      }
 
-      // Links: fade in during the intro, front links brighter than back ones.
-      links.forEach(([i, j], n) => {
-        const appear = Math.max(0, Math.min(1, intro * 1.4 - (n / links.length) * 0.4))
-        if (!appear) return
-        const a = points[i]
-        const b = points[j]
-        const alpha = (0.05 + 0.13 * ((a.depth + b.depth) / 2)) * appear * glowUp
-        ctx.strokeStyle = `rgba(${SEA}, ${alpha})`
-        ctx.lineWidth = 1
+      // Lines. During the intro: any two dots that are close RIGHT NOW (closer =
+      // brighter). Once on the ball, the fixed list (same pairs, cheaper).
+      const linkFade = S.mode === 'background' ? 1 : Math.max(clamp((t - INTRO.linksFrom) / (INTRO.linksTo - INTRO.linksFrom)), outroMorph)
+      const drawLine = (i, j, d) => {
+        const a = S.screen[i]
+        const b = S.screen[j]
+        const depth = (a.depth + b.depth) / 2
+        const strength = (1 - d / LINK) * (0.25 + 0.75 * depth) * Math.min(alpha[i], alpha[j]) * linkFade * fade
+        if (strength < 0.01) return
+        ctx.strokeStyle = `rgba(${SEA}, ${0.55 * strength})`
         ctx.beginPath()
         ctx.moveTo(a.x, a.y)
         ctx.lineTo(b.x, b.y)
         ctx.stroke()
+      }
+      if (linkFade > 0) {
+        if (S.mode === 'background' || t >= INTRO.morphTo + 0.3) {
+          S.links.forEach(({ a, b, d }) => drawLine(a, b, d))
+        } else {
+          for (let i = 0; i < world.length; i++) {
+            for (let j = i + 1; j < world.length; j++) {
+              const d = dist(world[i], world[j])
+              if (d < LINK) drawLine(i, j, d)
+            }
+          }
+        }
+      }
+
+      // Dots: back ones smaller and dimmer.
+      S.screen.forEach((p, i) => {
+        const a = alpha[i]
+        if (a <= 0) return
+        const dot = S.dots[i]
+        ctx.fillStyle = `rgba(${SEA}, ${(0.25 + 0.65 * p.depth) * a * fade})`
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, (0.7 + 1.5 * p.depth) * px, 0, Math.PI * 2)
+        ctx.fill()
+        const shine = Math.max(dot.flash, p.joining ? 1 : 0)
+        if (shine > 0.02) {
+          const size = (8 + 14 * shine) * px
+          ctx.globalAlpha = shine * (p.joining || dot.flash > 0.9 ? 0.9 : fade)
+          ctx.drawImage(sprites.glow, p.x - size, p.y - size, size * 2, size * 2)
+          ctx.globalAlpha = 1
+        }
       })
 
-      // Dots.
-      points.forEach((p, n) => {
-        const appear = Math.max(0, Math.min(1, intro * 1.6 - (n / COUNT) * 0.6))
-        if (!appear) return
-        ctx.fillStyle = `rgba(${SEA}, ${(0.18 + 0.45 * p.depth) * appear * Math.min(glowUp, 1.3)})`
-        ctx.beginPath()
-        ctx.arc(p.x, p.y, 1 + 1.4 * p.depth, 0, Math.PI * 2)
-        ctx.fill()
+      // Pulses travelling along the lines.
+      S.pulses.forEach((pulse) => {
+        if (pulse.k < 0 || pulse.hop >= pulse.path.length - 1) return
+        const a = S.screen[pulse.path[pulse.hop]]
+        const b = S.screen[pulse.path[pulse.hop + 1]]
+        const x = lerp(a.x, b.x, pulse.k)
+        const y = lerp(a.y, b.y, pulse.k)
+        // Pulses to an answer are bright; the background's own ones stay faint.
+        const size = (pulse.target ? 10 : 7) * px
+        ctx.globalAlpha = pulse.target ? 0.95 : Math.min(1, fade * 0.9)
+        ctx.drawImage(sprites.glow, x - size, y - size, size * 2, size * 2)
+        ctx.globalAlpha = 1
       })
 
-      // Travelling lights while thinking.
-      pulses.forEach((pulse) => {
-        const [i, j] = links[pulse.link]
-        const a = points[i]
-        const b = points[j]
-        const x = a.x + (b.x - a.x) * pulse.t
-        const y = a.y + (b.y - a.y) * pulse.t
-        const fade = Math.sin(Math.PI * pulse.t) // bright in the middle of its trip
-        const halo = ctx.createRadialGradient(x, y, 0, x, y, 14)
-        halo.addColorStop(0, `rgba(${LIGHT}, ${0.9 * fade})`)
-        halo.addColorStop(1, `rgba(${LIGHT}, 0)`)
-        ctx.fillStyle = halo
+      // The last stretch: from the network to the answer on screen.
+      S.beams.forEach((beam) => {
+        const from = S.screen[beam.dot]
+        const line = ctx.createLinearGradient(from.x, from.y, beam.x, beam.y)
+        line.addColorStop(0, `rgba(${GLOW}, ${0.5 * beam.life})`)
+        line.addColorStop(1, `rgba(${GLOW}, 0)`)
+        ctx.strokeStyle = line
+        ctx.lineWidth = 1.5
         ctx.beginPath()
-        ctx.arc(x, y, 14, 0, Math.PI * 2)
-        ctx.fill()
+        ctx.moveTo(from.x, from.y)
+        ctx.lineTo(beam.x, beam.y)
+        ctx.stroke()
+        ctx.lineWidth = 1
+      })
+
+      // Red sparks of an ignored fact.
+      S.sparks.forEach((s) => {
+        const size = 10 * s.life
+        ctx.globalAlpha = s.life
+        ctx.drawImage(sprites.bad, s.x - size, s.y - size, size * 2, size * 2)
+        ctx.globalAlpha = 1
       })
     }
 
-    function tick(now) {
-      const seconds = Math.min(0.05, (now - previous) / 1000) // no big jump after a hidden tab
-      previous = now
-      angle += TURN_SPEED * seconds
-      // New lights while thinking; old ones finish their trip.
-      if (thinkingRef.current && now - lastSpawn > 90 && pulses.length < 16) {
-        pulses.push({ link: Math.floor(Math.random() * links.length), t: 0, speed: 1.2 + Math.random() })
-        lastSpawn = now
+    // ---- Moving things along ---------------------------------------------------
+    function randomWalk() {
+      let here = Math.floor(Math.random() * S.dots.length)
+      const path = [here]
+      const hops = 3 + Math.floor(Math.random() * 4)
+      for (let i = 0; i < hops; i++) {
+        const options = (S.neighbours[here] || []).filter((n) => n !== path[path.length - 2])
+        if (!options.length) break
+        here = options[Math.floor(Math.random() * options.length)]
+        path.push(here)
       }
-      pulses = pulses.map((p) => ({ ...p, t: p.t + p.speed * seconds })).filter((p) => p.t < 1)
-      draw(now)
+      return path
+    }
+
+    function step(dt) {
+      S.clock += dt
+      const level = introLevel()
+      S.angle += dt * lerp(0.05, 0.16, level)
+      if (S.mode === 'intro' && freezeAt === null) S.t += dt
+      if (S.mode === 'outro') {
+        S.t += dt
+        if (S.clock - S.outroAt >= OUTRO) S.mode = 'background'
+      }
+      introClock.t = S.mode === 'background' ? INTRO.end + OUTRO : S.t
+
+      // Pulses on their own: lively during the intro, many while thinking,
+      // and only now and then in the background (so it never distracts).
+      const busy = thinkingRef.current
+      const showtime = S.mode !== 'background' && S.t >= INTRO.pulsesFrom
+      const every = showtime ? 0.28 : busy ? 0.09 : 4
+      const cap = showtime ? 12 : busy ? 16 : 1
+      if (S.clock >= S.nextAmbient && S.pulses.length < cap && (showtime || S.mode === 'background')) {
+        const path = randomWalk()
+        if (path.length > 1) S.pulses.push({ path, hop: 0, k: 0, speed: rand(2.2, 3.4), target: null })
+        S.nextAmbient = S.clock + every
+      }
+
+      S.pulses.forEach((pulse) => {
+        pulse.k += dt * pulse.speed
+        while (pulse.k >= 1 && pulse.hop < pulse.path.length - 1) {
+          pulse.k -= 1
+          pulse.hop += 1
+          S.dots[pulse.path[pulse.hop]].flash = 1 // the dot it reaches flashes
+          if (pulse.hop === pulse.path.length - 1 && pulse.target) {
+            S.beams.push({ dot: pulse.path[pulse.hop], x: pulse.target.x, y: pulse.target.y, life: 1 })
+          }
+        }
+      })
+      S.pulses = S.pulses.filter((p) => p.hop < p.path.length - 1)
+      S.dots.forEach((dot) => { dot.flash = Math.max(0, dot.flash - dt * 2.2) })
+      S.beams.forEach((b) => { b.life -= dt * 1.4 })
+      S.beams = S.beams.filter((b) => b.life > 0)
+      S.sparks.forEach((s) => {
+        s.x += s.vx * dt
+        s.y += s.vy * dt
+        s.vy += 60 * dt // they sink a little as they fade
+        s.life -= dt * 1.1
+      })
+      S.sparks = S.sparks.filter((s) => s.life > 0)
+    }
+
+    // ---- What the app tells us (meshBus) ----------------------------------------
+    const centre = () => ({ x: width / 2, y: height * 0.46 })
+    function onEvent({ type, point }) {
+      const at = point || centre()
+      if (type === 'add') {
+        if (S.dots.length >= MAX_DOTS) { // full: just light up a dot
+          S.dots[Math.floor(Math.random() * S.dots.length)].flash = 1
+        } else {
+          const p = [rand(-1, 1), rand(-1, 1), rand(-1, 1)]
+          const length = Math.hypot(...p) || 1
+          const dot = makeDot(p.map((v) => v / length), 1)
+          dot.joinFrom = reduced ? null : at
+          dot.born = S.clock
+          S.dots.push(dot)
+          linkDot(S.dots, S.links, S.dots.length - 1)
+          rebuildNeighbours()
+        }
+      } else if (type === 'reject' && !reduced) {
+        for (let i = 0; i < 16; i++) {
+          const angle = rand(0, Math.PI * 2)
+          const speed = rand(30, 110)
+          S.sparks.push({ x: at.x, y: at.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: rand(0.7, 1) })
+        }
+      } else if (type === 'retrieve' && !reduced && S.screen.length) {
+        // The dot nearest the answer (front of the ball) receives the pulses.
+        let goal = 0
+        let best = Infinity
+        S.screen.forEach((p, i) => {
+          const d = Math.hypot(p.x - at.x, p.y - at.y) * (p.depth > 0.45 ? 1 : 3)
+          if (d < best) { best = d; goal = i }
+        })
+        for (let n = 0; n < 5; n++) {
+          const start = Math.floor(Math.random() * S.dots.length)
+          const path = route(S.neighbours, start, goal)
+          if (path && path.length > 2) {
+            S.pulses.push({ path, hop: 0, k: -n * 0.35, speed: 5, target: at })
+          }
+        }
+      }
+      if (reduced) draw()
+    }
+
+    // ---- Start ---------------------------------------------------------------------
+    setUp()
+    resize()
+    let frame = 0
+    let previous = performance.now()
+    function tick(now) {
+      const dt = Math.min(0.05, (now - previous) / 1000) // no jump after a pause
+      previous = now
+      if (S.mode === 'intro' && !introRef.current) { S.mode = 'outro'; S.outroAt = S.clock }
+      step(dt)
+      draw()
+      frame = requestAnimationFrame(tick)
+    }
+    function start() {
+      cancelAnimationFrame(frame)
+      previous = performance.now()
       frame = requestAnimationFrame(tick)
     }
 
-    resize()
-    redraw.current = () => draw(performance.now())
-    const onResize = () => { resize(); draw(performance.now()) }
+    // Reduce motion: the finished ball, standing still, drawn only when needed.
+    if (reduced) {
+      S.mode = 'background'
+      S.t = INTRO.end
+      introClock.t = INTRO.end + OUTRO
+    }
+    const stillDraw = () => {
+      // In "reduce motion" the intro shows the ball at intro size, still.
+      if (reduced) { S.mode = introRef.current ? 'intro' : 'background'; S.t = INTRO.end; draw() }
+    }
+    const onResize = () => { resize(); if (reduced) stillDraw(); else draw() }
+    // Pause completely while the tab is hidden (saves battery).
+    const onVisibility = () => {
+      if (reduced) return
+      if (document.hidden) cancelAnimationFrame(frame)
+      else start()
+    }
     window.addEventListener('resize', onResize)
-    if (reduced) draw(performance.now())
-    else frame = requestAnimationFrame(tick)
+    document.addEventListener('visibilitychange', onVisibility)
+    const stopListening = onMeshEvent(onEvent)
+    redrawRef.current = stillDraw
+    if (reduced) stillDraw()
+    else start()
+
     return () => {
       cancelAnimationFrame(frame)
+      redrawRef.current = () => {}
       window.removeEventListener('resize', onResize)
+      document.removeEventListener('visibilitychange', onVisibility)
+      stopListening()
     }
-  }, [reduced])
+  }, [reduced, introKey, freezeAt])
 
-  // Reduce motion: no animation loop, so redraw by hand when "thinking" changes.
-  useEffect(() => { if (reduced) redraw.current() }, [thinking, reduced])
+  // Reduce motion: there is no animation loop, so redraw by hand when the
+  // intro ends (big ball → background ball) or "thinking" changes.
+  useEffect(() => { if (reduced) redrawRef.current() }, [reduced, intro, thinking])
 
   return (
+    // pointer-events-none: the canvas never blocks a click.
     <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-      {/* A soft sea-blue light behind the mesh, darker towards the edges. */}
-      <div className="absolute inset-0"
-        style={{ background: 'radial-gradient(ellipse at 50% 42%, rgba(11,95,143,0.22), transparent 62%)' }} />
+      {/* A very soft sea-blue light behind the ball, darker towards the edges. */}
+      <div ref={lightRef} className="absolute inset-0"
+        style={{ background: 'radial-gradient(ellipse at 50% 46%, rgba(14,124,140,0.16), transparent 60%)' }} />
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
     </div>
   )

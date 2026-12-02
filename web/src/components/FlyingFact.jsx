@@ -13,8 +13,8 @@ export default function FlyingFact({ flight, onDone }) {
 
   return (
     <motion.div
-      className="pointer-events-none fixed left-0 top-0 z-50 whitespace-nowrap rounded-2xl px-4 py-2 text-lg font-bold text-white"
-      style={{ background: 'rgba(20,16,40,0.9)', boxShadow: glow(colour, 0.7), border: `1px solid ${colour}` }}
+      className="pointer-events-none fixed left-0 top-0 z-50 whitespace-nowrap rounded-2xl px-4 py-2 text-lg font-bold text-head"
+      style={{ background: 'rgba(5,11,20,0.92)', boxShadow: glow(colour, 0.7), border: `1px solid ${colour}` }}
       initial={{ x: startX, y: startY, opacity: 0, scale: 1.1 }}
       animate={{
         x: [startX, (startX + to.left) / 2, to.left],

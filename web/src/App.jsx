@@ -27,6 +27,8 @@ import StorySummary from './components/StorySummary'
 import WakingUp from './components/WakingUp'
 import MemoryToolbar from './components/MemoryToolbar'
 import { ResultCard } from './components/Reply'
+import Intro from './components/Intro'
+import { centreOf, meshAdd, meshReject, meshRetrieve } from './lib/meshBus'
 
 const EMPTY_STATS = { remembered: 0, updated: 0, ignored: 0, decisions: 0, topics: 0 }
 const TODAY = new Date().toISOString().slice(0, 10)
@@ -37,19 +39,45 @@ const BETWEEN_MS = 1300 // pause after each fact, so the animation can be watche
 // a little longer before the summary covers it. Found in rehearsal.
 const LAST_FACT_MS = 4000
 
-// Fewer animations when the device asks for it ("reduce motion" in its
-// settings). There is no switch on the page: the device setting decides,
-// and a change to it applies at once.
+// Fewer animations: follows the device's "reduce motion" setting, unless the
+// person chose otherwise with the switch in the ☰ menu (remembered in the
+// browser as "reduce" or "full").
 const REDUCE_QUERY = '(prefers-reduced-motion: reduce)'
+const MOTION_KEY = 'mm-motion'
+function savedMotionChoice() {
+  try {
+    const saved = localStorage.getItem(MOTION_KEY)
+    return saved === 'reduce' || saved === 'full' ? saved : null
+  } catch { return null } // storage blocked: just follow the device
+}
 function useReducedMotion() {
-  const [reduced, setReduced] = useState(() => window.matchMedia(REDUCE_QUERY).matches)
+  const [device, setDevice] = useState(() => window.matchMedia(REDUCE_QUERY).matches)
+  const [choice, setChoice] = useState(savedMotionChoice)
   useEffect(() => {
     const query = window.matchMedia(REDUCE_QUERY)
-    const onChange = () => setReduced(query.matches)
+    const onChange = () => setDevice(query.matches)
     query.addEventListener('change', onChange)
     return () => query.removeEventListener('change', onChange)
   }, [])
-  return reduced
+  const reduced = choice ? choice === 'reduce' : device
+  function toggle() {
+    const next = reduced ? 'full' : 'reduce'
+    setChoice(next)
+    try { localStorage.setItem(MOTION_KEY, next) } catch { /* not important */ }
+  }
+  return [reduced, toggle]
+}
+
+// The intro plays on the first visit in each browser session. For screenshots,
+// "?intro=3" shows the intro standing still at 3 seconds.
+const INTRO_KEY = 'mm-intro-seen'
+const FREEZE_AT = (() => {
+  const value = new URLSearchParams(window.location.search).get('intro')
+  return value !== null && value !== '' && !Number.isNaN(Number(value)) ? Number(value) : null
+})()
+function introNeeded() {
+  if (FREEZE_AT !== null) return true
+  try { return !sessionStorage.getItem(INTRO_KEY) } catch { return true }
 }
 
 // Which page the address points at: "#/memory" -> "memory"; anything else -> home.
@@ -85,7 +113,9 @@ export default function App() {
   const [storyLast, setStoryLast] = useState(null) // the demo fact that arrived last
   const [summary, setSummary] = useState(null) // the "Story complete" totals
   const [starting, setStarting] = useState(false) // backend not answering yet: keep trying
-  const reduced = useReducedMotion()
+  const [reduced, toggleReduced] = useReducedMotion()
+  const [introPlaying, setIntroPlaying] = useState(introNeeded)
+  const [introKey, setIntroKey] = useState(0) // a new number restarts the intro
   const inputRef = useRef(null)
   const landFlight = useRef(() => {})
 
@@ -207,6 +237,12 @@ export default function App() {
     await fly(event)
     // 3. Landed: pop (new/updated), snap (kept both), pulse (already known), shake (ignored).
     setEvent({ ...event, stage: 'landed' })
+    // The background network shows it too (the cards above say it in words):
+    // a new dot joins, a red spark fades out, or light runs to the fact it knew.
+    const from = centreOf(inputRef.current)
+    if (event.duplicate) meshRetrieve(centreOf(document.querySelector(`[data-mem-id="${event.relatedId}"]`)) || from)
+    else if (event.action === 'REJECT') meshReject(from)
+    else meshAdd(from)
     // 4. Ignored facts then slide into the "Ignored" pile.
     if (event.action === 'REJECT' && !event.duplicate) {
       await sleep(1700)
@@ -228,6 +264,8 @@ export default function App() {
       const data = await api.chat(space, text, source)
       setTurn({ text, source, results: data.results, answer: data.answer, notUnderstood: data.not_understood })
       await afterPaint() // let the result card and topic card appear first
+      // A question: memories are looked up, so light runs through the network to the answer.
+      if (data.answer) meshRetrieve(centreOf(document.getElementById('answer')))
       for (const result of data.results) await play(result)
       return true
     } catch (e) {
@@ -504,6 +542,21 @@ export default function App() {
     if (page !== 'story' && storyActive) exitStory()
   }, [page]) // eslint-disable-line react-hooks/exhaustive-deps -- only when the page changes
 
+  // The intro finished (or was skipped): remember it for this session, then
+  // put the cursor in the message box once the app has faded in.
+  function endIntro() {
+    setIntroPlaying(false)
+    try { sessionStorage.setItem(INTRO_KEY, '1') } catch { /* not important */ }
+    setTimeout(() => document.querySelector('#composer input')?.focus(), 1300)
+  }
+
+  // "Replay intro" (menu and About page).
+  function replayIntro() {
+    window.scrollTo({ top: 0 })
+    setIntroKey((k) => k + 1)
+    setIntroPlaying(true)
+  }
+
   function go(id) {
     // "Home" while already home: start afresh (the box glides back to the middle).
     if (id === 'home' && page === 'home') setTurn(null)
@@ -537,27 +590,27 @@ export default function App() {
         return (
           <Page title="My memory" subtitle="Everything you told MemoryMesh: what's true now, what changed, and how it all connects.">
             {starting && <WakingUp />}
-            {error && !starting && <p role="alert" className="mb-4 text-neon-red">😵 {error}</p>}
+            {error && !starting && <p role="alert" className="mb-4 text-bad">😵 {error}</p>}
             {brain}
           </Page>
         )
       case 'compare':
         return <ComparePage onGo={go} />
       case 'about':
-        return <AboutPage />
+        return <AboutPage onReplayIntro={replayIntro} />
       case 'story':
         return (
           <Page title="Story mode"
             subtitle="Richal's story, one fact at a time: every kind of decision in about a minute. It uses its own demo memory, so yours isn't touched.">
-            {error && <p role="alert" className="mb-4 text-neon-red">😵 {error}</p>}
+            {error && <p role="alert" className="mb-4 text-bad">😵 {error}</p>}
             {!storyActive ? (
               <div className="flex flex-wrap gap-3">
                 <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} onClick={startStory}
-                  className="rounded-full bg-sea px-6 py-3 text-lg font-bold text-ink shadow-[0_0_30px_rgba(25,167,224,0.45)]">
+                  className="rounded-full bg-sea px-6 py-3 text-lg font-bold text-ink shadow-[0_0_30px_rgba(30,200,224,0.45)]">
                   ▶ Play the story
                 </motion.button>
                 <button onClick={startDemo} disabled={busy}
-                  className="glass rounded-full px-6 py-3 text-lg font-semibold text-white/85 hover:text-white disabled:opacity-40">
+                  className="glass rounded-full px-6 py-3 text-lg font-semibold text-head/90 hover:text-head disabled:opacity-40">
                   Step through it myself
                 </button>
               </div>
@@ -568,10 +621,10 @@ export default function App() {
                   {storyLast?.result && (
                     <motion.div key={storyLast.result.memory.id} className="max-w-2xl space-y-2"
                       initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                      <p className="px-1 text-white/60">
+                      <p className="px-1 text-muted">
                         “{storyLast.fact_text}”
                         {storyLast.said_by && storyLast.said_by !== 'you' && (
-                          <span className="text-white/40"> · said by {storyLast.said_by}</span>
+                          <span className="text-muted/70"> · said by {storyLast.said_by}</span>
                         )}
                       </p>
                       <ResultCard result={storyLast.result} />
@@ -597,11 +650,21 @@ export default function App() {
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-xl focus:bg-ink focus:px-4 focus:py-2">
         Skip to the message box
       </a>
-      <NeuralMesh thinking={thinking} reduced={reduced} />
+      <NeuralMesh intro={introPlaying} introKey={introKey} freezeAt={FREEZE_AT}
+        thinking={thinking} reduced={reduced} />
+      <AnimatePresence>
+        {introPlaying && <Intro key={introKey} reduced={reduced} frozen={FREEZE_AT !== null} onDone={endIntro} />}
+      </AnimatePresence>
       <FlyingFact flight={flight} onDone={() => landFlight.current()} />
-      <Menu page={page} onGo={go} />
+      {!introPlaying && (
+        <Menu page={page} onGo={go} reduced={reduced} onToggleReduced={toggleReduced} onReplayIntro={replayIntro} />
+      )}
 
-      <main>
+      {/* The app fades in as the intro's ball shrinks into the background.
+          While the intro plays it is invisible and can't be clicked (inert). */}
+      <motion.main initial={false} inert={introPlaying || undefined} aria-hidden={introPlaying || undefined}
+        animate={{ opacity: introPlaying ? 0 : 1 }}
+        transition={{ duration: introPlaying ? 0 : 0.9, delay: introPlaying ? 0 : 0.35 }}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={page}
             initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
@@ -609,7 +672,7 @@ export default function App() {
             {pageContent()}
           </motion.div>
         </AnimatePresence>
-      </main>
+      </motion.main>
 
       {/* Story mode: the control bar while playing, the summary at the end */}
       <AnimatePresence>

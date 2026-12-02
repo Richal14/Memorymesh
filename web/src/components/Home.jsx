@@ -28,7 +28,7 @@ const GLIDE = { type: 'spring', stiffness: 170, damping: 26 }
 // topic's story; or the answer to a question.
 function Turn({ turn, topics, event, reduced }) {
   if (turn.pending) return <Thinking />
-  if (turn.error) return <p role="alert" className="glass rounded-3xl px-5 py-4 text-neon-red">😵 {turn.error}</p>
+  if (turn.error) return <p role="alert" className="glass rounded-3xl px-5 py-4 text-bad">😵 {turn.error}</p>
 
   // Topic cards for every topic this message touched (each once, in order).
   const keys = [...new Set((turn.results || []).map((r) => topicKey(r.topic)))]
@@ -58,13 +58,13 @@ function Turn({ turn, topics, event, reduced }) {
       {turn.answer && <AnswerBubble answer={turn.answer} instant={reduced} />}
 
       {turn.notUnderstood?.map((item) => (
-        <p key={item.text} className="px-2 text-white/60">🤔 “{item.text}”: {item.reason}</p>
+        <p key={item.text} className="px-2 text-muted">🤔 “{item.text}”: {item.reason}</p>
       ))}
       {nothing && (
-        <p className="px-2 text-white/60">I didn't find a fact there. Try something like “I live in Pune”.</p>
+        <p className="px-2 text-muted">I didn't find a fact there. Try something like “I live in Pune”.</p>
       )}
       {turn.results?.length > 0 && (
-        <p className="px-2 text-xs text-white/35">
+        <p className="px-2 text-xs text-muted/70">
           decided by {turn.results.some((r) => r.decision.engine === 'llm') ? 'AI' : 'built-in rules'}
         </p>
       )}
@@ -89,7 +89,7 @@ export default function Home({ turn, topics, event, onSend, busy, inputRef, redu
               exit={{ opacity: 0, y: -24, transition: { duration: 0.25 } }}
               transition={{ delay: 0.9, duration: 0.9 }}>
               <h1 className="title-glow text-5xl font-bold tracking-tight sm:text-7xl">MemoryMesh</h1>
-              <p className="mt-3 text-lg text-white/60 sm:text-xl">Tell me something. I'll keep it up to date.</p>
+              <p className="mt-3 text-lg text-muted sm:text-xl">Tell me something. I'll keep it up to date.</p>
             </motion.header>
           )}
         </AnimatePresence>
@@ -104,7 +104,7 @@ export default function Home({ turn, topics, event, onSend, busy, inputRef, redu
 
         {starting && <div className="mt-6"><WakingUp /></div>}
         {error && !starting && !asked && (
-          <p role="alert" className="mt-6 text-center text-neon-red">😵 {error}</p>
+          <p role="alert" className="mt-6 text-center text-bad">😵 {error}</p>
         )}
 
         {/* What happened: result card + topic story, or the answer. */}

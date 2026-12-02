@@ -8,7 +8,7 @@ import { NEON } from '../lib/look'
 const WIDTH = 820
 const LANE_HEIGHT = 120
 const TOP = 30
-const STATUS_COLOUR = { active: NEON.green, superseded: NEON.grey, rejected: NEON.red }
+const STATUS_COLOUR = { active: NEON.fresh, superseded: NEON.known, rejected: NEON.bad }
 const RELIES_ON = '#94a3b8' // dashed link: a fact that relies on another (fine)
 const SIMPLE = (text) => text.toLowerCase().replace(/[^\w\s]/g, '').trim()
 
@@ -20,12 +20,12 @@ function isRepeat(link, nodesById) {
 
 // Short, plain words and a colour for each arrow.
 function linkStyle(link, nodesById) {
-  if (link.action === 'COEXIST') return { colour: NEON.cyan, words: 'both true' }
-  if (link.action === 'MODIFY') return { colour: NEON.green, words: 'more detail' }
-  if (link.action === 'REPLACE') return { colour: NEON.green, words: 'replaced' }
+  if (link.action === 'COEXIST') return { colour: NEON.both, words: 'both true' }
+  if (link.action === 'MODIFY') return { colour: NEON.fresh, words: 'more detail' }
+  if (link.action === 'REPLACE') return { colour: NEON.fresh, words: 'replaced' }
   return isRepeat(link, nodesById)
-    ? { colour: NEON.grey, words: 'already known' }
-    : { colour: NEON.red, words: 'ignored' }
+    ? { colour: NEON.known, words: 'already known' }
+    : { colour: NEON.bad, words: 'ignored' }
 }
 
 // Work out where every node goes.
@@ -54,14 +54,14 @@ const pillWidth = (label) => Math.max(60, label.length * 7.6 + 30)
 export default function MemoryGraph({ graph }) {
   const { nodes, links } = graph
   if (!nodes.length) {
-    return <div className="glass rounded-[1.75rem] p-8 text-center text-white/45">The graph appears once you tell me something.</div>
+    return <div className="glass rounded-[1.75rem] p-8 text-center text-muted/70">The graph appears once you tell me something.</div>
   }
   const { lanes, positions, height } = layout(nodes)
   const nodesById = Object.fromEntries(nodes.map((n) => [n.id, n]))
   const repeats = new Set(links.filter((l) => isRepeat(l, nodesById)).map((l) => l.source))
   // Facts whose dependency changed are amber ("needs review"), not green.
   const needsReview = new Set(links.filter((l) => l.kind === 'dependency' && l.broken).map((l) => l.source))
-  const colours = [NEON.green, NEON.cyan, NEON.red, NEON.grey, NEON.amber, RELIES_ON]
+  const colours = [NEON.fresh, NEON.both, NEON.bad, NEON.known, NEON.review, RELIES_ON]
 
   return (
     <section className="glass rounded-[1.75rem] p-3 sm:p-5">
@@ -97,7 +97,7 @@ export default function MemoryGraph({ graph }) {
             if (!a || !b) return null
             if (link.kind === 'dependency') {
               // Dashed, curving out to the side: "this fact relies on that one".
-              const colour = link.broken ? NEON.amber : RELIES_ON
+              const colour = link.broken ? NEON.review : RELIES_ON
               const up = b.y < a.y
               const startY = a.y + (up ? -16 : 16)
               const endY = b.y + (up ? 16 : -16)
@@ -144,8 +144,8 @@ export default function MemoryGraph({ graph }) {
           {/* Nodes */}
           {nodes.map((node) => {
             const p = positions[node.id]
-            const colour = needsReview.has(node.id) ? NEON.amber
-              : repeats.has(node.id) ? NEON.grey : STATUS_COLOUR[node.status]
+            const colour = needsReview.has(node.id) ? NEON.review
+              : repeats.has(node.id) ? NEON.known : STATUS_COLOUR[node.status]
             const w = pillWidth(node.label)
             return (
               <motion.g key={node.id} initial={false} animate={{ x: p.x, y: p.y }}
@@ -165,12 +165,12 @@ export default function MemoryGraph({ graph }) {
         </svg>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 px-2 text-sm text-white/55">
-        <span><b style={{ color: NEON.green }}>●</b> believed now</span>
-        <span><b style={{ color: NEON.grey }}>●</b> history or already known</span>
-        <span><b style={{ color: NEON.red }}>●</b> ignored</span>
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 px-2 text-sm text-muted">
+        <span><b style={{ color: NEON.fresh }}>●</b> believed now</span>
+        <span><b style={{ color: NEON.known }}>●</b> history or already known</span>
+        <span><b style={{ color: NEON.bad }}>●</b> ignored</span>
         <span>Arrows go from a new fact to the one it was compared with.</span>
-        <span><b style={{ color: RELIES_ON }}>- - -</b> relies on <b style={{ color: NEON.amber }}>(amber = needs review)</b></span>
+        <span><b style={{ color: RELIES_ON }}>- - -</b> relies on <b style={{ color: NEON.review }}>(amber = needs review)</b></span>
       </div>
     </section>
   )

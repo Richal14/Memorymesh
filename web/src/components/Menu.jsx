@@ -11,7 +11,7 @@ export const PAGES = [
   { id: 'about', label: 'About', icon: 'ℹ️', hint: 'How it works' },
 ]
 
-export default function Menu({ page, onGo }) {
+export default function Menu({ page, onGo, reduced, onToggleReduced, onReplayIntro }) {
   const [open, setOpen] = useState(false)
   const button = useRef(null)
   const panel = useRef(null)
@@ -41,7 +41,7 @@ export default function Menu({ page, onGo }) {
     <div className="fixed right-3 top-3 z-50 sm:right-5 sm:top-5">
       <button ref={button} onClick={() => setOpen((o) => !o)}
         aria-label={open ? 'Close the menu' : 'Open the menu'} aria-expanded={open} aria-controls="main-menu"
-        className="grid h-10 w-10 place-items-center rounded-full text-white/55 transition-colors hover:bg-white/10 hover:text-white">
+        className="grid h-10 w-10 place-items-center rounded-full bg-ink/60 text-muted backdrop-blur transition-colors hover:bg-white/10 hover:text-head">
         {/* Three short lines that turn into an X */}
         <span aria-hidden className="relative block h-3 w-4">
           <span className={`absolute left-0 h-[1.5px] w-4 rounded bg-current transition-transform duration-200 ${open ? 'top-1.5 rotate-45' : 'top-0'}`} />
@@ -56,18 +56,33 @@ export default function Menu({ page, onGo }) {
             initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.97 }} transition={{ duration: 0.16 }}
             className="glass absolute right-0 mt-2 w-64 origin-top-right rounded-3xl p-2"
-            style={{ background: 'rgba(4,12,18,0.9)' }}>
+            style={{ background: 'rgba(5,11,20,0.94)' }}>
             {PAGES.map((p) => (
               <button key={p.id} onClick={() => go(p.id)} aria-current={page === p.id ? 'page' : undefined}
                 className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors ${
-                  page === p.id ? 'bg-sea/15 text-white' : 'text-white/75 hover:bg-white/5 hover:text-white'}`}>
+                  page === p.id ? 'bg-sea/15 text-head' : 'text-head/90 hover:bg-white/5 hover:text-head'}`}>
                 <span aria-hidden className="grid w-6 place-items-center">{p.icon}</span>
                 <span>
                   <span className="block font-medium">{p.label}</span>
-                  <span className="block text-xs text-white/40">{p.hint}</span>
+                  <span className="block text-xs text-muted/70">{p.hint}</span>
                 </span>
               </button>
             ))}
+
+            {/* Settings: kept in here so the front page stays just the box. */}
+            <div className="mx-3 my-2 border-t border-sea/15" />
+            <div className="px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-widest text-muted/70">Settings</div>
+            <button role="switch" aria-checked={reduced} onClick={onToggleReduced}
+              className="flex w-full items-center justify-between rounded-2xl px-3 py-2.5 text-left text-head/90 hover:bg-white/5">
+              <span>Reduce motion</span>
+              <span aria-hidden className={`relative h-5 w-9 rounded-full transition-colors ${reduced ? 'bg-sea' : 'bg-white/15'}`}>
+                <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-head transition-[left] ${reduced ? 'left-[1.15rem]' : 'left-0.5'}`} />
+              </span>
+            </button>
+            <button onClick={() => { setOpen(false); onReplayIntro() }}
+              className="flex w-full items-center rounded-2xl px-3 py-2.5 text-left text-head/90 hover:bg-white/5">
+              ↺ Replay intro
+            </button>
           </motion.nav>
         )}
       </AnimatePresence>

@@ -14,7 +14,7 @@ export default function MemoryToolbar({ space, empty, onDownload, onClear, onRes
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span
-        className="glass rounded-full px-3 py-1 text-xs text-white/70"
+        className="glass rounded-full px-3 py-1 text-xs text-muted"
         title="This browser has its own anonymous ID. Nobody else can see your memory."
       >
         🔒 {space === 'demo' ? 'Demo memory' : 'Private to this browser'}
@@ -23,7 +23,7 @@ export default function MemoryToolbar({ space, empty, onDownload, onClear, onRes
         whileTap={{ scale: 0.95 }}
         onClick={download}
         disabled={saving || empty}
-        className="glass rounded-full px-3.5 py-1.5 text-sm font-semibold text-white/85 hover:bg-white/10 disabled:opacity-40"
+        className="glass rounded-full px-3.5 py-1.5 text-sm font-semibold text-head/90 hover:bg-white/10 disabled:opacity-40"
       >
         {saving ? 'Preparing…' : '⬇ Download'}
       </motion.button>
@@ -31,7 +31,7 @@ export default function MemoryToolbar({ space, empty, onDownload, onClear, onRes
         whileTap={{ scale: 0.95 }}
         onClick={onClear}
         disabled={empty}
-        className="glass rounded-full px-3.5 py-1.5 text-sm font-semibold text-white/85 hover:bg-neon-red/15 hover:text-neon-red disabled:opacity-40"
+        className="glass rounded-full px-3.5 py-1.5 text-sm font-semibold text-head/90 hover:bg-bad/15 hover:text-bad disabled:opacity-40"
       >
         🗑 Clear
       </motion.button>
@@ -41,7 +41,7 @@ export default function MemoryToolbar({ space, empty, onDownload, onClear, onRes
         onClick={onResetToDemo}
         disabled={busy}
         title="Replace this memory with the full demo story, instantly"
-        className="glass rounded-full px-3.5 py-1.5 text-sm font-semibold text-white/85 hover:bg-white/10 disabled:opacity-40"
+        className="glass rounded-full px-3.5 py-1.5 text-sm font-semibold text-head/90 hover:bg-white/10 disabled:opacity-40"
       >
         ↺ Reset to demo
       </motion.button>

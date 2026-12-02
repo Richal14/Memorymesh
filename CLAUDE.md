@@ -69,7 +69,9 @@ web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend 
   src/App.jsx           Pages (#/memory, #/compare, #/story, #/about; Home = no hash),
                         play(): the step-by-step animation story; Home's send, Story
                         mode, time travel, Clear / Reset to demo
-  src/components/       NeuralMesh (canvas background), Home (title + box + chips →
+  src/lib/meshBus.js    App → background network events (add / reject / retrieve) + introClock
+  src/components/       NeuralMesh (canvas: intro + background), Intro (intro words, Skip),
+                        Home (title + box + chips →
                         result), Composer (the box: input, who-said-it <select>, voice,
                         send, example chips), Menu (☰ + PAGES), Pages (Page frame,
                         ComparePage, AboutPage), Reply (ResultCard, AnswerBubble,
@@ -174,12 +176,15 @@ benchmark_results.json  Benchmark scores the test compares against
 
 ### Minimal UI (redesign, replaces the Phase C split screen)
 
-- Theme: black (`ink`) + sea blue (`sea`, `sea-light`, `sea-deep` in index.css /
-  `NEON.sea*` in look.js). Decision colours keep their meaning (green/cyan/red/grey/
-  amber). No purple/pink any more.
+- Theme (index.css `@theme` + look.js `NEON`, same names): `ink` #000 background,
+  `panel` #050B14 cards (`.glass`, border rgba(30,200,224,.15)), `sea` #1EC8E0, `teal`
+  #0E7C8C, `glow` #AAF5FF, text `head` #E1FAFF / `muted` #8FB8C4. Decision colours by
+  MEANING: `fresh` (new/updated = sea), `both` (kept both = light cyan), `bad` (ignored
+  #FF5C7A), `known` (grey), `review` (amber). Glows are soft (`glow()` ≈60% strength).
+  Never use raw `text-white`: `text-head` / `text-muted`.
 - Home (front page) shows ONLY: ☰ menu icon, "MemoryMesh" (`.title-glow`), one line,
   the `Composer` box and 3 example chips. No stats, tabs, compare or benchmark there.
-  No Motion or "?" buttons, no Welcome dialog (its text lives in About).
+  Settings (Reduce motion switch, Replay intro) live INSIDE the ☰ menu, not on the page.
 - Send → `POST /chat` (`service.chat`): statements go through `extract_facts` and are
   remembered in order; the LAST question is answered. App keeps ONE `turn` (the last
   message + reply; not saved). Home: title exits, the box (one `motion.div layout`)
@@ -187,11 +192,28 @@ benchmark_results.json  Benchmark scores the test compares against
   ResultCard(s), the touched topics' TopicCards (from `topics`, so `play()` animates
   them: strikethrough → fly from the box → land), or an AnswerBubble with "📎 Based
   on…", plus "🤔" lines. "Home" in the menu while home → empty front page again.
-- NeuralMesh: 90 dots on a turning ball, 3 nearest links each; intro = dots/links fade
-  in over 2.2 s; `thinking` (busy or a Story fact acting) → light pulses along links.
-  Reduce motion → drawn once, no turning/pulses (no rAF loop).
-- Reduce motion comes ONLY from the device (`useReducedMotion`, listens for changes):
-  `<html data-motion>` for CSS, `MotionConfig` for Framer.
+- Intro (8 s, once per browser session: sessionStorage `mm-intro-seen`). ONE canvas
+  (`NeuralMesh`) draws both the intro and the background, so the ball really shrinks
+  into the background. Timeline in `INTRO` (NeuralMesh.jsx): black → 100 dots drift in →
+  proximity links (closer = brighter) → glide onto a Fibonacci sphere (back = smaller,
+  dimmer) → pulses from 6.5 s → `OUTRO` 1.2 s shrink. `Intro.jsx` = the HTML title,
+  tagline and "Skip intro" (Esc too); it reads `introClock.t` (meshBus) so words and
+  drawing stay in sync and both pause with the tab. App is `inert` + invisible during
+  the intro, then fades in; focus goes to the box. ☰ → Replay intro, About → Replay.
+- `?intro=3` freezes the intro at 3 s (for screenshots). Canvas: `pointer-events-none`,
+  DPR ≤ 2, rAF stopped while `document.hidden`. Measured 60 fps in the preview.
+- The mesh is part of the product (lib/meshBus.js): `play()` calls `meshAdd` (a new dot
+  flies in from the box and links up; cap 170 dots, then a dot just flashes),
+  `meshReject` (red sparks), or `meshRetrieve` toward the known fact's chip (repeat);
+  `sendMessage` calls `meshRetrieve` toward `#answer` (pulses route along the links
+  by BFS to the dot nearest the answer, then a short beam). The result cards and
+  topic captions say the same thing in words. Background pulses are rare and faint;
+  `thinking` adds many. Dev only: `mmMesh.meshAdd({x,y})` in the console.
+- Reduce motion = the ☰ menu switch if used (localStorage `mm-motion`: reduce/full),
+  else the device setting. Reduced: no rAF loop; the intro shows the finished ball +
+  title still for 3 s ("Continue ›"); events add dots without animation.
+  NOTE: this development laptop has Windows "reduce motion" ON, so by default you
+  see the still version; use the switch (or `localStorage mm-motion=full`) to test motion.
 - Menu pages: My memory (BrainPanel + toolbar), Compare ("Ask both" box → `/compare`
   on the main memory, then `Results`), Story mode (▶ Play / Step through; last demo
   fact as a ResultCard; BrainPanel of the demo space; StoryBar; summary), About.
@@ -348,7 +370,7 @@ benchmark_results.json  Benchmark scores the test compares against
 - Colours: green = new/updated, cyan = kept both (backend "blue"), red = ignored,
   grey = already known. Duplicates are hidden from the Ignored pile and shown as
   "confirmed N×" on the original.
-- Reduce motion follows the device setting only (no switch). `<html data-motion>`
+- Reduce motion: menu switch, else the device setting (see Minimal UI). `<html data-motion>`
   drives the CSS animations, `MotionConfig` drives Framer. `fly()` always has a 1.6 s
   timeout so it can't hang.
 - CSS keyframes are prefixed `mm-`: Tailwind's own `spin` keyframes rotate the

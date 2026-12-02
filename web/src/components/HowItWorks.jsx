@@ -12,17 +12,17 @@ const STEPS = [
     example: '“I moved to Pune” → Richal · lives in · Pune',
   },
   {
-    icon: '🔍', title: 'Compare', colour: NEON.cyan,
+    icon: '🔍', title: 'Compare', colour: NEON.both,
     text: 'Finds what it already believes about the same thing.',
     example: 'Already known: Richal lives in Delhi',
   },
   {
-    icon: '⚖️', title: 'Decide', colour: NEON.seaDeep,
+    icon: '⚖️', title: 'Decide', colour: NEON.teal,
     text: 'Picks one: new, update, keep both, or ignore. It weighs time, source and certainty.',
     example: 'Newer and from you → update',
   },
   {
-    icon: '🧠', title: 'Remember', colour: NEON.green,
+    icon: '🧠', title: 'Remember', colour: NEON.fresh,
     text: 'Saves it with its dates and source. Old facts move to history and are never deleted.',
     example: 'Pune ✅ · Delhi → history',
   },
@@ -48,7 +48,7 @@ export default function HowItWorks() {
       <div className="mb-6 h-1.5 overflow-hidden rounded-full bg-white/10">
         <motion.div
           className="h-full rounded-full"
-          style={{ background: `linear-gradient(90deg, ${NEON.sea}, ${NEON.cyan}, ${NEON.seaDeep}, ${NEON.green})` }}
+          style={{ background: `linear-gradient(90deg, ${NEON.sea}, ${NEON.both}, ${NEON.teal}, ${NEON.fresh})` }}
           animate={{ width: `${((active + 1) / STEPS.length) * 100}%` }}
           transition={{ duration: 0.6, ease: 'easeOut' }}
         />
@@ -83,15 +83,15 @@ export default function HowItWorks() {
                   {step.icon}
                 </motion.div>
                 <div>
-                  <div className="text-xs font-semibold text-white/40">STEP {i + 1}</div>
+                  <div className="text-xs font-semibold text-muted/70">STEP {i + 1}</div>
                   <div className="text-2xl font-bold" style={{ color: on || done ? step.colour : '#fff' }}>
                     {step.title}
                   </div>
                 </div>
               </div>
-              <p className="mt-3 text-white/70">{step.text}</p>
+              <p className="mt-3 text-muted">{step.text}</p>
               <motion.div
-                className="mt-3 rounded-xl bg-black/30 px-3 py-2 text-sm text-white/80"
+                className="mt-3 rounded-xl bg-black/30 px-3 py-2 text-sm text-head/90"
                 animate={{ opacity: on ? 1 : 0.45 }}
               >
                 {step.example}
