@@ -34,6 +34,7 @@ the demo space, so playing the demo never touches your real memories.
 The Streamlit app (app.py) still works on its own; this is a second way in.
 """
 
+import os
 import re
 import threading
 from contextlib import contextmanager
@@ -322,10 +323,18 @@ def create_app(db_path: str | None = None, writes_per_minute: int | None = None,
     # request takes this lock while it reads or writes.
     lock = threading.Lock()
 
+    storage_errors = {}  # space -> the last error opening it (shown by /health)
+
     def conn(space: str):
         """Open each space's database the first time it is needed, then reuse it."""
         if space not in connections:
-            connections[space] = db.connect(paths[space], space=space)
+            try:
+                connections[space] = db.connect(paths[space], space=space)
+            except Exception as error:
+                # Database errors never contain the password; the address is cut off.
+                storage_errors[space] = f"{type(error).__name__}: {str(error)[:300]}"
+                raise
+            storage_errors.pop(space, None)
         return connections[space]
 
     @contextmanager
@@ -393,6 +402,10 @@ def create_app(db_path: str | None = None, writes_per_minute: int | None = None,
         return {
             "status": "ok",
             "storage": "postgres" if online else "sqlite",
+            # Which commit is running (Render sets RENDER_GIT_COMMIT), and any
+            # space whose database couldn't be opened.
+            "version": os.getenv("RENDER_GIT_COMMIT", "local")[:7],
+            "storage_errors": storage_errors or None,
             # Not secret: whether an AI key is set (never the key), which model and
             # service it uses, and the last reason the AI reader was skipped.
             "ai": {
