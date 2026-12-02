@@ -136,3 +136,27 @@ def test_without_a_key_nothing_calls_the_ai(conn, monkeypatch):
         raise AssertionError("the AI must not be called without use_llm")
     monkeypatch.setattr(llm, "make_client", no_ai)
     assert service.chat(conn, "riya is a good girl")["results"][0]["understood_by"] == "note"
+
+
+# --- Fixes found while testing with the real AI (Gemini) ----------------------------
+def test_missing_dates_come_from_the_right_part_of_the_sentence():
+    # The real AI left "last week" out; the built-in date reader fills it in,
+    # and only for the fact whose part of the sentence mentions it.
+    client = FakeClient(reply(fact("Richal", "lives_in", "Mumbai"), fact("Richal", "works_at", "Infosys")))
+    mumbai, infosys = extract_with_llm("I moved to Mumbai last week and I work at Infosys", "Richal", TODAY, client)
+    assert mumbai.valid_from == "2026-11-25" and infosys.valid_from is None
+
+
+def test_names_are_capitalised():
+    [f] = extract_with_llm("riya is kind", "Richal", TODAY, FakeClient(reply(fact("riya", "description", "kind"))))
+    assert f.subject == "Riya"
+
+
+def test_verbs_as_attributes_read_naturally():
+    from memorymesh import phrasing
+    from memorymesh.models import Fact
+    plays = Fact("Asha", "plays", "the violin")
+    assert phrasing.sentence(plays) == "Asha plays the violin"
+    assert phrasing.topic_title("Asha", "plays") == "What Asha plays"
+    # words that only LOOK like verbs keep the old wording
+    assert phrasing.sentence(Fact("Server A", "status", "up")) == "Server A's status is up"

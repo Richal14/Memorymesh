@@ -483,10 +483,14 @@ Rules:
 - attribute: short snake_case. Use one of these when it fits: lives_in, works_at,
   drinks, diet, likes, dislikes, speaks, age, hometown, allergic_to, runs, owns,
   description (what someone or something is like, e.g. kind, a doctor, tall).
+  For an action, use the sentence's verb as the attribute and the rest as the value:
+  "Asha plays the violin" -> attribute "plays", value "the violin".
 - value: copy the words from the sentence; never add information that isn't there.
-- context: general, work, home, weekends... where the fact applies.
-- valid_from: only if the sentence gives a date or time ("last week", "in 2024");
-  otherwise null.
+  "I work at Infosys as a data analyst" -> works_at "Infosys as a data analyst".
+- context: "general", unless the sentence limits WHERE or WHEN the fact applies
+  ("I drink coffee at work" -> "work"). Working at a company is "general".
+- valid_from: convert any date or time in the sentence to YYYY-MM-DD using today's
+  date ("last week" = 7 days ago, "in March 2026" = 2026-03-01); otherwise null.
 - If the sentence holds no fact (a greeting, a question, a feeling about nothing
   specific), or you are unsure, reply {"facts": []}."""
 
@@ -524,6 +528,8 @@ def check_ai_fact(item, sentence: str, name: str) -> Parsed | None:
         subject = name
     elif not grounded(subject, sentence):
         return None  # a person or thing that isn't in the sentence
+    else:
+        subject = subject[:1].upper() + subject[1:]  # "riya" -> "Riya" on the cards
     if not grounded(value, sentence):
         return None  # words that weren't typed: invented
     context = str(item.get("context") or "general").strip().lower() or "general"
@@ -558,4 +564,23 @@ def extract_with_llm(sentence: str, name: str, today: date | None = None, client
     facts = [f for f in (check_ai_fact(i, sentence, name) for i in items[:MAX_AI_FACTS]) if f]
     if not facts:
         raise ParseError("The AI found no fact it could back up with your words.")
+    for fact in facts:
+        if fact.valid_from is None:
+            fact.valid_from = date_near(fact.value, sentence, today)
     return facts
+
+
+def date_near(value: str, sentence: str, today: date) -> str | None:
+    """Backup for the AI: a date in the part of the sentence this fact came from.
+
+    "I moved to Mumbai last week and I work at Infosys": "Mumbai" gets last
+    week's date, "Infosys" none. Uses the same date readers as the patterns.
+    """
+    first_word = (re.findall(r"\w+", value.lower()) or [""])[0]
+    for clause in re.split(r",|;|\b(?:and|but)\b", sentence, flags=re.I):
+        if first_word and first_word in clause.lower():
+            _, iso = extract_relative_date(clause, today)
+            if iso is None:
+                _, iso = extract_date(clause)
+            return iso
+    return None

@@ -108,10 +108,23 @@ def context_phrase(context: str) -> str:
     return f" ({context})"
 
 
+def is_verb(attribute: str) -> bool:
+    """A one-word attribute that reads as a verb: "plays", "teaches", "studies".
+
+    The AI reader uses the sentence's own verb for actions ("Asha plays the
+    violin"), so "Asha plays the violin" reads right instead of "Asha's plays is…".
+    Words like "status" or "address" end in "s" too, so they are left out.
+    """
+    return (attribute.isalpha() and len(attribute) > 3 and attribute.endswith("s")
+            and not attribute.endswith(("ss", "us", "is")))
+
+
 def topic_title(subject: str, attribute: str) -> str:
     """A friendly card title, e.g. "Where Richal lives" or "Server A's python version"."""
     if attribute in TOPICS:
         title = TOPICS[attribute][0].format(s=subject, sp=possessive(subject))
+    elif is_verb(attribute):
+        title = f"What {subject} {attribute}"  # "What Asha plays"
     else:
         title = f"{possessive(subject)} {attribute.replace('_', ' ')}"
     return title[:1].upper() + title[1:]
@@ -128,6 +141,8 @@ def sentence(item, now: bool = False, past: bool = False) -> str:
     if past:
         if eats:
             template = "{s} {v}"                   # "Richal eats meat" reads fine either way
+        elif attribute not in PAST and is_verb(attribute):
+            template = "{s} {attr} {v}"            # "Asha plays the violin" (no safe past tense)
         else:
             template = PAST.get(attribute, "{sp} {attr} was {v}")
         now = False
@@ -135,6 +150,8 @@ def sentence(item, now: bool = False, past: bool = False) -> str:
         template = "{s} {v}"                       # "Richal eats meat"
     elif attribute in TOPICS:
         template = TOPICS[attribute][1]
+    elif is_verb(attribute):
+        template = "{s} {attr} {v}"                # "Asha plays the violin"
     else:
         template = "{sp} {attr} is {v}"            # "Server A's python version is 3.12"
 
