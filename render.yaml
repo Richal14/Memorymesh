@@ -18,13 +18,19 @@ services:
         value: 3.14.3
       - key: DATABASE_URL        # Neon's connection string (asked for, kept secret)
         sync: false
-      - key: LLM_API_KEY         # the Gemini key (asked for, kept secret); empty = rules only
+      - key: LLM_API_KEY         # the OpenRouter key (asked for, kept secret); empty = rules only
         sync: false
-      # Not secret: which AI service and model the key belongs to (Gemini).
+      # Not secret: which AI service and model the key belongs to (OpenRouter, a free
+      # model). Gemini refuses requests from this server's location ("User location
+      # is not supported"), so the server uses OpenRouter; the laptop can use either.
       - key: LLM_BASE_URL
-        value: https://generativelanguage.googleapis.com/v1beta/openai/
+        value: https://openrouter.ai/api/v1
       - key: LLM_MODEL
-        value: gemini-flash-lite-latest
+        value: nvidia/nemotron-3.5-lightning:free
+      # The free model only READS sentences here; the built-in rules judge
+      # conflicts (instant, tested, benchmarked). See config.llm_judges_conflicts.
+      - key: LLM_JUDGES_CONFLICTS
+        value: "false"
       - key: MEMORYMESH_WRITES_PER_MINUTE
         value: "60"
       - key: MEMORYMESH_READS_PER_MINUTE

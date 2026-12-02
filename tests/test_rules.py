@@ -144,3 +144,23 @@ def test_fact_rejects_empty_value():
 
 def test_fact_normalizes_attribute():
     assert make_fact(attribute="  Lives In ").attribute == "lives_in"
+
+
+# --- Several values at once, but not opposites ---------------------------------------
+def test_multi_valued_opposites_are_a_contradiction():
+    # "kind" and "a doctor" can both be true; "kind" and "not kind" can't.
+    old = make_memory(attribute="description", value="kind")
+    decision = decide(make_fact(attribute="description", value="not kind", valid_from="2026-01-01"), [old])
+    assert decision.action == REPLACE and "Contradicts" in decision.reason
+
+
+def test_multi_valued_opposite_words_are_a_contradiction():
+    old = make_memory(attribute="description", value="a good girl")
+    decision = decide(make_fact(attribute="description", value="a bad girl", valid_from="2026-01-01"), [old])
+    assert decision.action == REPLACE
+
+
+def test_multi_valued_different_values_still_coexist():
+    old = make_memory(attribute="description", value="kind")
+    decision = decide(make_fact(attribute="description", value="a doctor"), [old])
+    assert decision.action == COEXIST

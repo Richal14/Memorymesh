@@ -216,8 +216,15 @@ def decide(fact: Fact, existing: list[Memory]) -> Decision:
                 memory.id,
             )
 
-    # Rule 5: attributes like "likes" can hold several values at once.
+    # Rule 5: attributes like "likes" can hold several values at once...
     if fact.attribute in MULTI_VALUED_ATTRIBUTES:
+        # ...unless the new value is the OPPOSITE of one of them: "kind" and
+        # "not kind" (or "good" and "bad") can't both be true. Same check as notes.
+        for memory in same_context:
+            how = opposite(memory.value, fact.value)
+            if how:
+                return settle_contradiction(
+                    fact, memory, who, f"Contradicts memory #{memory.id} ('{memory.value}'): {how}. ")
         memory = same_context[0]
         return Decision(
             COEXIST,

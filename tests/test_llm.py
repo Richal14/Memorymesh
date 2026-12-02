@@ -167,3 +167,13 @@ def test_real_client_falls_back_when_server_unreachable(conn, monkeypatch):
 
     assert result.decision.engine == "rules"
     assert "LLM unavailable" in result.decision.reason
+
+
+def test_ai_can_be_kept_out_of_conflict_judging(conn, monkeypatch):
+    # The online server sets LLM_JUDGES_CONFLICTS=false: the AI only reads
+    # sentences there, and the rules judge every conflict.
+    monkeypatch.setenv("LLM_JUDGES_CONFLICTS", "false")
+    monkeypatch.setattr(llm, "decide", lambda f, e: pytest.fail("the AI must not judge"))
+    result = add_fact(conn, NEW_FACT, use_llm=True)
+    assert result.decision.action == REPLACE and result.decision.engine == "rules"
+    assert "LLM unavailable" not in result.decision.reason

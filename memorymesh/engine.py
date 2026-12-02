@@ -35,8 +35,9 @@ def now_iso() -> str:
 def choose_decision(fact: Fact, existing: list[Memory], use_llm: bool) -> Decision:
     """Ask the LLM when allowed and useful; fall back to the rules otherwise."""
     # With nothing to compare against, the answer is always ADD: no need to
-    # spend an API call on it.
-    if not use_llm or not existing:
+    # spend an API call on it. And the AI only judges conflicts when allowed
+    # (config.llm_judges_conflicts: the online server lets the rules judge).
+    if not use_llm or not existing or not config.llm_judges_conflicts():
         return rules.decide(fact, existing)
 
     try:

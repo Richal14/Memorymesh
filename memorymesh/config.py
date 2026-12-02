@@ -42,6 +42,16 @@ def llm_configured() -> bool:
     return bool(llm_api_key())
 
 
+def llm_judges_conflicts() -> bool:
+    """May the AI judge conflicts (REPLACE / COEXIST / …), or only read sentences?
+
+    On by default. The online server turns it off (LLM_JUDGES_CONFLICTS=false):
+    its free AI model is slow and judged conflicts worse than the built-in rules,
+    which are instant, tested and benchmarked.
+    """
+    return os.getenv("LLM_JUDGES_CONFLICTS", "true").strip().lower() not in {"false", "0", "no", "off"}
+
+
 def llm_base_url() -> str:
     """Address of the OpenAI-compatible API (Groq, Gemini, ...)."""
     return os.getenv("LLM_BASE_URL", "").strip() or DEFAULT_LLM_BASE_URL
