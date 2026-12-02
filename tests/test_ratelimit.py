@@ -86,3 +86,14 @@ def test_health_check(tmp_path):
         health = api.get("/health").json()
         assert health["status"] == "ok" and health["storage"] == "sqlite"
         assert health["ai"]["configured"] is False and health["ai"]["last_reader_error"] is None
+
+
+def test_health_tells_the_key_type_but_never_the_key(tmp_path, monkeypatch):
+    from api import key_type
+    assert key_type("sk-or-v1-abc") == "openrouter" and key_type("AIzaXYZ") == "gemini"
+    assert key_type('"sk-or-v1-abc"').startswith("unknown") and key_type("") == "none"
+    monkeypatch.setenv("LLM_API_KEY", "sk-or-v1-SECRET123")
+    with TestClient(create_app(str(tmp_path / "test.db"))) as api:
+        health = api.get("/health").json()
+    assert health["ai"]["key_type"] == "openrouter" and health["ai"]["key_has_spaces_or_quotes"] is False
+    assert "SECRET123" not in str(health)

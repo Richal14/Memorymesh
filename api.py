@@ -293,6 +293,16 @@ class ResetOut(BaseModel):
 # ---------------------------------------------------------------------------
 # The app
 # ---------------------------------------------------------------------------
+def key_type(key: str) -> str:
+    """Which service an API key belongs to, from its well-known prefix. Reveals nothing else."""
+    if not key:
+        return "none"
+    for prefix, name in (("sk-or-", "openrouter"), ("gsk_", "groq"), ("AIza", "gemini"), ("sk-", "openai")):
+        if key.startswith(prefix):
+            return name
+    return "unknown (check for quotes, spaces or a name in front)"
+
+
 def create_app(db_path: str | None = None, writes_per_minute: int | None = None,
                reads_per_minute: int | None = None) -> FastAPI:
     """Build the API. Tests pass their own db_path so they never touch real data.
@@ -387,6 +397,10 @@ def create_app(db_path: str | None = None, writes_per_minute: int | None = None,
             # service it uses, and the last reason the AI reader was skipped.
             "ai": {
                 "configured": config.llm_configured(),
+                # The KIND of key only (never any of its characters), to catch a
+                # key pasted for the wrong service or with quotes/spaces around it.
+                "key_type": key_type(config.llm_api_key()),
+                "key_has_spaces_or_quotes": any(c in config.llm_api_key() for c in " \t\n\"'="),
                 "model": config.llm_model(),
                 "service": config.llm_base_url().split("/")[2] if "//" in config.llm_base_url() else "",
                 "last_reader_error": service.LAST_AI_ERROR or None,
