@@ -3,7 +3,8 @@
 **AI memory that never gets confused.**
 Built for SpectoV SNH'26, challenge **SNH-AI-03** (conflict-aware long-term memory).
 
-**▶ Live demo:** _link added after deployment_ · works on phones · no sign-up
+**▶ Live demo: [memorymesh-five.vercel.app](https://memorymesh-five.vercel.app)** · works on phones · no sign-up
+(free hosting: the first visit after a quiet spell can take up to a minute to wake the server)
 
 ![The intro: a sea-blue neural network forms a sphere](screenshots/intro-7s.jpg)
 
