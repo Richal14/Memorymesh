@@ -160,3 +160,14 @@ def test_verbs_as_attributes_read_naturally():
     assert phrasing.topic_title("Asha", "plays") == "What Asha plays"
     # words that only LOOK like verbs keep the old wording
     assert phrasing.sentence(Fact("Server A", "status", "up")) == "Server A's status is up"
+
+
+def test_health_shows_why_the_ai_reader_failed_without_the_key(conn, monkeypatch):
+    # The owner can see what the AI service rejected (GET /health), but the key
+    # itself is scrubbed even if an error message happens to contain it.
+    monkeypatch.setenv("LLM_API_KEY", "AIzaTEST-SECRET-123")
+    use_fake_ai(monkeypatch, FakeClient(error=RuntimeError("rejected key AIzaTEST-SECRET-123")))
+    service.chat(conn, "Riya is kind", use_llm=True)
+    error = service.LAST_AI_ERROR
+    assert error["type"] == "RuntimeError"
+    assert "AIzaTEST-SECRET-123" not in str(error) and "[key hidden]" in error["message"]

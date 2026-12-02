@@ -380,7 +380,18 @@ def create_app(db_path: str | None = None, writes_per_minute: int | None = None,
         sleeps when unused (saving its free hours), and these checks would
         keep it awake around the clock.
         """
-        return {"status": "ok", "storage": "postgres" if online else "sqlite"}
+        return {
+            "status": "ok",
+            "storage": "postgres" if online else "sqlite",
+            # Not secret: whether an AI key is set (never the key), which model and
+            # service it uses, and the last reason the AI reader was skipped.
+            "ai": {
+                "configured": config.llm_configured(),
+                "model": config.llm_model(),
+                "service": config.llm_base_url().split("/")[2] if "//" in config.llm_base_url() else "",
+                "last_reader_error": service.LAST_AI_ERROR or None,
+            },
+        }
 
     @app.post("/facts", response_model=FactResult, status_code=201)
     def add_fact(fact_in: FactIn, space: Space = SPACE_QUERY, visitor: str = VISITOR):

@@ -58,10 +58,10 @@ chat, never into GitHub.
      Groq key later in Settings → Environment.
 4. Click **Apply**. The first build takes a few minutes.
 5. When it says **Live**, open its address + `/health`, e.g.
-   `https://memorymesh-api.onrender.com/health`. You should see
+   `https://memorymesh-api-rllx.onrender.com/health`. You should see
    `{"status":"ok","storage":"postgres"}`.
 6. **Copy the service's address** (top of its page). If it is not exactly
-   `https://memorymesh-api.onrender.com`, tell Claude: `web/vercel.json` must point at it.
+   `https://memorymesh-api-rllx.onrender.com`, tell Claude: `web/vercel.json` must point at it.
 
 ## Step 4: Vercel (the website)
 

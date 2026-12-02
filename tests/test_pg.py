@@ -95,7 +95,7 @@ def test_whole_demo_through_the_api_on_postgres():
     other = {"X-Visitor-Id": "pgtest-" + uuid.uuid4().hex[:12]}
     with TestClient(create_app(PG_URL)) as api:
         try:
-            assert api.get("/health").json() == {"status": "ok", "storage": "postgres"}
+            assert api.get("/health").json()["storage"] == "postgres"
             api.post("/reset?space=demo", headers=me)
             replies = [api.post("/demo/next", headers=me).json() for _ in DEMO_FACTS]
             assert replies[-1]["done"] and replies[-1]["result"]["warnings"]

@@ -22,6 +22,31 @@ from memorymesh.rules import day, normalize
 
 log = logging.getLogger("memorymesh")
 
+# The last reason the AI reader was skipped, for GET /health, so the owner can
+# see what an AI service rejects without reading server logs. Never holds the
+# key (it is scrubbed) or anything a visitor typed.
+LAST_AI_ERROR: dict = {}
+
+
+def remember_ai_error(error: Exception) -> None:
+    """Keep a short, key-free description of the last AI reader failure."""
+    from memorymesh import config  # read now: settings can change while running
+
+    def scrub(text) -> str:
+        text = str(text or "")
+        key = config.llm_api_key()
+        return text.replace(key, "[key hidden]") if key else text
+
+    response = getattr(error, "response", None)
+    LAST_AI_ERROR.clear()
+    LAST_AI_ERROR.update({
+        "at": now_iso(),
+        "type": type(error).__name__,
+        "message": scrub(error)[:300],
+        "http_status": getattr(response, "status_code", None),
+        "reply": scrub(getattr(response, "text", ""))[:500],
+    })
+
 # "Who said this?" choices -> (source stored in memory, default confidence).
 # Same mapping as the Streamlit app.
 WHO_SAID = {
@@ -401,6 +426,7 @@ def read_sentence(sentence: str, name: str, use_llm: bool) -> tuple[list, list]:
             # or model is noticed. Only the kind of error: never the sentence or key.
             log.warning("AI reader not used, patterns took over: %s: %s",
                         type(error).__name__, str(error)[:200])
+            remember_ai_error(error)
     found = extract_facts(sentence, name)
     understood = [(fact, text, "rules") for fact, text in zip(found.facts, found.texts)]
     skipped = []

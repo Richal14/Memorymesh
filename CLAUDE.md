@@ -301,7 +301,7 @@ benchmark_results.json  Benchmark scores the test compares against
 
 ### Online (Phase F): Vercel + Render + Neon
 
-- Vercel serves `web/` and rewrites `/api/*` to `https://memorymesh-api.onrender.com`
+- Vercel serves `web/` and rewrites `/api/*` to `https://memorymesh-api-rllx.onrender.com`
   (`web/vercel.json`), so the browser stays same-origin: no CORS changes needed.
   If Render gives a different address, update BOTH rewrites.
 - Render runs `uvicorn api:app` (`render.yaml`, Python 3.14.3, region singapore).

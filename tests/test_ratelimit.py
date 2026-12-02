@@ -83,4 +83,6 @@ def test_very_long_messages_are_refused(tmp_path):
 
 def test_health_check(tmp_path):
     with TestClient(create_app(str(tmp_path / "test.db"))) as api:
-        assert api.get("/health").json() == {"status": "ok", "storage": "sqlite"}
+        health = api.get("/health").json()
+        assert health["status"] == "ok" and health["storage"] == "sqlite"
+        assert health["ai"]["configured"] is False and health["ai"]["last_reader_error"] is None
