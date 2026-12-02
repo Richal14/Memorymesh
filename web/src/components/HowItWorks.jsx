@@ -7,7 +7,7 @@ import { NEON, glow } from '../lib/look'
 
 const STEPS = [
   {
-    icon: '📖', title: 'Read', colour: NEON.purple,
+    icon: '📖', title: 'Read', colour: NEON.sea,
     text: 'Turns your sentence into a clear fact: who, what, value and when.',
     example: '“I moved to Pune” → Richal · lives in · Pune',
   },
@@ -17,7 +17,7 @@ const STEPS = [
     example: 'Already known: Richal lives in Delhi',
   },
   {
-    icon: '⚖️', title: 'Decide', colour: NEON.pink,
+    icon: '⚖️', title: 'Decide', colour: NEON.seaDeep,
     text: 'Picks one: new, update, keep both, or ignore. It weighs time, source and certainty.',
     example: 'Newer and from you → update',
   },
@@ -48,7 +48,7 @@ export default function HowItWorks() {
       <div className="mb-6 h-1.5 overflow-hidden rounded-full bg-white/10">
         <motion.div
           className="h-full rounded-full"
-          style={{ background: `linear-gradient(90deg, ${NEON.purple}, ${NEON.cyan}, ${NEON.pink}, ${NEON.green})` }}
+          style={{ background: `linear-gradient(90deg, ${NEON.sea}, ${NEON.cyan}, ${NEON.seaDeep}, ${NEON.green})` }}
           animate={{ width: `${((active + 1) / STEPS.length) * 100}%` }}
           transition={{ duration: 0.6, ease: 'easeOut' }}
         />

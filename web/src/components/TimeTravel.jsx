@@ -67,7 +67,7 @@ export default function TimeTravel({ timeline, asOf, onChange }) {
         {/* Dots where something changed */}
         {changeDays.map((d) => (
           <span key={d} aria-hidden title={label(toIso(d))}
-            className="absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-neon-purple/80"
+            className="absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-sea/80"
             style={{ left: `${((d - start) / span) * 100}%` }} />
         ))}
         <input

@@ -66,14 +66,17 @@ DEPLOY.md               Step-by-step: GitHub → Neon → Render → Vercel
 render.yaml             Render Blueprint for the API (secrets: sync:false, set in dashboard)
 web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend (the
                         main UI). Talks to the API through Vite's /api proxy
-  src/App.jsx           Layout (hero → split screen → How it works) + play(): the
-                        step-by-step animation story; chat, Story mode, time travel
-  src/components/       ChatPanel (chat: facts + questions, examples, who-said-it,
-                        voice, result cards), BrainPanel (stats, TimeTravel, topic
+  src/App.jsx           Pages (#/memory, #/compare, #/story, #/about; Home = no hash),
+                        play(): the step-by-step animation story; Home's send, Story
+                        mode, time travel, Clear / Reset to demo
+  src/components/       NeuralMesh (canvas background), Home (title + box + chips →
+                        result), Composer (the box: input, who-said-it <select>, voice,
+                        send, example chips), Menu (☰ + PAGES), Pages (Page frame,
+                        ComparePage, AboutPage), Reply (ResultCard, AnswerBubble,
+                        CompareCard, Thinking), BrainPanel (stats, TimeTravel, topic
                         cards, graph), TopicCard (Now/History/Ignored + all animations),
-                        Hero, Stats, TimeTravel, Welcome (3-step intro), DemoBar,
-                        FlyingFact, MemoryGraph, StoryBar + StorySummary, HowItWorks,
-                        MemoryToolbar
+                        Stats, TimeTravel, DemoBar, FlyingFact, MemoryGraph, StoryBar +
+                        StorySummary, HowItWorks, MemoryToolbar, Results, WakingUp
   src/lib/api.js        Every fetch to the backend; withRetry (≈90 s for a sleeping server)
   vercel.json           Vercel: build settings + /api/* rewrite to the Render API
   src/lib/look.js       Neon colours + plain-English captions
@@ -169,34 +172,46 @@ benchmark_results.json  Benchmark scores the test compares against
 - Tests that open two connections to one FILE must commit writes (`with conn:`),
   or the second connection gets "database is locked". The API shares one connection.
 
-### Split-screen UI (Phase C)
+### Minimal UI (redesign, replaces the Phase C split screen)
 
-- Left: `ChatPanel` → `POST /chat` (`service.chat`): statements go through
-  `extract_facts` (each fact keeps its own words as `text`) and are remembered in
-  order; the LAST question is answered after that. Not-understood parts come back
-  with a reason. The assistant reply = result cards (+ amber dependency warnings),
-  a typed answer + "Based on…", and "🤔" lines. Conversations are kept per space in
-  App state (not saved: a reload shows the greeting again; the MEMORY is saved).
-- Right: `BrainPanel`. Every fact in a reply runs through `play()` in order, flying
-  from the chat input (`inputRef` is the input wrapper) to its card.
+- Theme: black (`ink`) + sea blue (`sea`, `sea-light`, `sea-deep` in index.css /
+  `NEON.sea*` in look.js). Decision colours keep their meaning (green/cyan/red/grey/
+  amber). No purple/pink any more.
+- Home (front page) shows ONLY: ☰ menu icon, "MemoryMesh" (`.title-glow`), one line,
+  the `Composer` box and 3 example chips. No stats, tabs, compare or benchmark there.
+  No Motion or "?" buttons, no Welcome dialog (its text lives in About).
+- Send → `POST /chat` (`service.chat`): statements go through `extract_facts` and are
+  remembered in order; the LAST question is answered. App keeps ONE `turn` (the last
+  message + reply; not saved). Home: title exits, the box (one `motion.div layout`)
+  glides to the top and stays (`sticky top-14`, under the menu icon), then
+  ResultCard(s), the touched topics' TopicCards (from `topics`, so `play()` animates
+  them: strikethrough → fly from the box → land), or an AnswerBubble with "📎 Based
+  on…", plus "🤔" lines. "Home" in the menu while home → empty front page again.
+- NeuralMesh: 90 dots on a turning ball, 3 nearest links each; intro = dots/links fade
+  in over 2.2 s; `thinking` (busy or a Story fact acting) → light pulses along links.
+  Reduce motion → drawn once, no turning/pulses (no rAF loop).
+- Reduce motion comes ONLY from the device (`useReducedMotion`, listens for changes):
+  `<html data-motion>` for CSS, `MotionConfig` for Framer.
+- Menu pages: My memory (BrainPanel + toolbar), Compare ("Ask both" box → `/compare`
+  on the main memory, then `Results`), Story mode (▶ Play / Step through; last demo
+  fact as a ResultCard; BrainPanel of the demo space; StoryBar; summary), About.
+  Leaving the Story page by ANY route (menu or Back) runs `exitStory()` (effect on
+  `page`), else Home would write into the demo memory (found while testing).
 - Time travel: `TimeTravel` slider over `GET /timeline` (first true day → today, with
   dots on change days, ◀ ▶ jump between them, debounced 140 ms). `GET /topics?as_of=`
   → `service.topics_as_of`: hides facts not yet true and rejected ones, recomputes
   Now/History for that day, drops "needs review" (about today), past-tense story.
   Stats and the graph stay "today" (a note says so).
-- Phones (< lg): a "💬 Chat / 🧠 Memory" tab switch; the fly-in is skipped when either
-  end is hidden (`offsetParent` null). Result cards have "See it in your memory ›".
-- BOTH grid columns need `min-w-0`: otherwise the 640px graph widens the grid item and
-  phones zoom the whole page out (it happened: 681px page on a 375px phone).
-- Welcome: 3 steps on the first visit (localStorage `mm-welcomed`), "?" reopens it;
-  Esc closes, ← → move. Voice: browser speech recognition (button hidden if missing),
-  friendly errors for blocked mic / no speech / offline.
-- Accessibility: skip link, chat is `role=log aria-live=polite`, typed answers give
-  screen readers the full text once (`sr-only`), "Who said it?" is a radiogroup with
-  arrow keys, slider has `aria-valuetext`, visible `:focus-visible` ring everywhere.
-  Checked: all 31 controls have accessible names.
-- Help/Motion buttons float top-right on ≥ sm; on phones they sit in the page header
-  (floating at the bottom covered the Send button).
+- The fly-in is skipped when either end is hidden (`offsetParent` null), e.g. Story
+  mode has no box.
+- BrainPanel needs `min-w-0`: otherwise the 640px graph widens the page and phones
+  zoom out (it happened: 681px page on a 375px phone).
+- Voice: browser speech recognition (button hidden if missing), friendly errors for
+  blocked mic / no speech / offline.
+- Accessibility: skip link to the box, the reply area is `aria-live=polite`, typed
+  answers give screen readers the full text once (`sr-only`), "Who said this?" is a
+  labelled native <select>, menu: `aria-expanded`, Esc closes, focus goes to the first
+  item, slider has `aria-valuetext`, visible `:focus-visible` ring everywhere.
 
 ### Benchmark and Compare mode (Phase D)
 
@@ -217,9 +232,8 @@ benchmark_results.json  Benchmark scores the test compares against
   `POST /compare` answers a question from the visitor's memory twice: MemoryMesh,
   and `naive.last_told()` over every stored memory (incl. rejected). `/chat` returns
   `question` so the UI can compare it. `ask.understand_question()` is shared.
-- UI: "⚖️ Compare with a normal memory" switch in the chat → side-by-side card
-  (red if the answers differ). `Results` section (#results, hero link "📊 See the
-  proof"): two big numbers, bar pairs per category, all stories expandable.
+- UI: menu → Compare: "Ask both" → side-by-side `CompareCard` (red if the answers
+  differ), then `Results`: two big numbers, bar pairs per category, all stories expandable.
   Bars animate from ONE `useInView` on the chart: a 0-width bar can't be "seen"
   by itself, so per-bar `whileInView` left some bars empty.
 
@@ -334,9 +348,9 @@ benchmark_results.json  Benchmark scores the test compares against
 - Colours: green = new/updated, cyan = kept both (backend "blue"), red = ignored,
   grey = already known. Duplicates are hidden from the Ignored pile and shown as
   "confirmed N×" on the original.
-- Motion switch: starts from the OS "reduce motion" setting; the user can override
-  (saved in localStorage `mm-motion`). `<html data-motion>` drives the CSS animations,
-  `MotionConfig` drives Framer. `fly()` always has a 1.6 s timeout so it can't hang.
+- Reduce motion follows the device setting only (no switch). `<html data-motion>`
+  drives the CSS animations, `MotionConfig` drives Framer. `fly()` always has a 1.6 s
+  timeout so it can't hang.
 - CSS keyframes are prefixed `mm-`: Tailwind's own `spin` keyframes rotate the
   element, and a name clash once made the whole input box spin.
 - Effects must use braces: `useEffect(() => { el.scrollIntoView() })`. New browsers

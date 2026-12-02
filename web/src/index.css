@@ -1,16 +1,19 @@
 /* Tailwind gives us utility classes like "rounded-3xl" or "text-white/70". */
 @import "tailwindcss";
 
-/* Theme: the font and our neon colours, usable as e.g. "text-neon-green". */
+/* Theme: black + sea blue. The other colours carry MEANING (green = new or
+   updated, cyan = both true, red = ignored, grey = already known, amber =
+   needs review), so they stay the same everywhere. */
 @theme {
   --font-sans: "Outfit Variable", ui-sans-serif, system-ui, sans-serif;
-  --color-ink: #07060f;
+  --color-ink: #020508;
+  --color-sea: #19a7e0;        /* the brand colour */
+  --color-sea-light: #7fdcff;
+  --color-sea-deep: #0b5f8f;
   --color-neon-green: #3dffa2;
   --color-neon-cyan: #22d3ee;
   --color-neon-red: #ff4d6d;
   --color-neon-grey: #a1a1b5;
-  --color-neon-purple: #a855f7;
-  --color-neon-pink: #ec4899;
 }
 
 html { color-scheme: dark; }
@@ -25,68 +28,30 @@ body {
 
 /* ---- Glassmorphism: see-through frosted cards ---------------------------- */
 .glass {
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
 
-/* ---- The slowly moving glow blobs behind everything ---------------------- */
-.blob {
-  position: absolute;
-  width: 60vmax;
-  height: 60vmax;
-  border-radius: 50%;
-  filter: blur(80px);
-  opacity: 0.38;
-  mix-blend-mode: screen;
-  will-change: transform;
-}
-.blob-purple {
-  background: radial-gradient(circle, #8b5cf6 0%, transparent 62%);
-  top: -22vmax; left: -18vmax;
-  animation: mm-drift-a 28s ease-in-out infinite alternate;
-}
-.blob-pink {
-  background: radial-gradient(circle, #ec4899 0%, transparent 62%);
-  top: 18vh; right: -26vmax;
-  animation: mm-drift-b 34s ease-in-out infinite alternate;
-}
-.blob-cyan {
-  background: radial-gradient(circle, #22d3ee 0%, transparent 62%);
-  bottom: -30vmax; left: 10vw;
-  animation: mm-drift-c 31s ease-in-out infinite alternate;
-}
-@keyframes mm-drift-a { to { transform: translate(28vw, 22vh) scale(1.18); } }
-@keyframes mm-drift-b { to { transform: translate(-24vw, 30vh) scale(0.9); } }
-@keyframes mm-drift-c { to { transform: translate(30vw, -26vh) scale(1.12); } }
-
-/* A faint grid on top of the blobs, for a "tech" feel. */
-.grid-overlay {
-  background-image:
-    linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+/* The title's soft sea-blue glow. */
+.title-glow {
+  color: #e9f8ff;
+  text-shadow: 0 0 18px rgba(25, 167, 224, 0.55), 0 0 60px rgba(25, 167, 224, 0.35);
 }
 
-/* ---- The big input's spinning rainbow border ------------------------------ */
-/* Only the gradient's angle turns, not the box. Our keyframe names start with
-   "mm-" so they never clash with Tailwind's own (Tailwind's "spin" rotates the
-   whole element!). */
-@property --mm-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
-.glow-border {
-  background: conic-gradient(from var(--mm-angle), #a855f7, #ec4899, #22d3ee, #3dffa2, #a855f7);
-  animation: mm-border-turn 6s linear infinite;
+/* The big message box: a quiet border that glows sea blue while you type. */
+.composer {
+  background: rgba(6, 14, 20, 0.78);
+  border: 1px solid rgba(127, 220, 255, 0.16);
+  /* Frosted, because the box stays at the top while answers scroll under it. */
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: border-color 0.25s, box-shadow 0.25s;
 }
-@keyframes mm-border-turn { to { --mm-angle: 360deg; } }
-
-/* Gradient text for the big title. */
-.gradient-text {
-  background: linear-gradient(90deg, #f0abfc, #a78bfa 35%, #67e8f9 70%, #86efac);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+.composer:focus-within {
+  border-color: rgba(25, 167, 224, 0.85);
+  box-shadow: 0 0 0 1px rgba(25, 167, 224, 0.45), 0 0 34px rgba(25, 167, 224, 0.35);
 }
 
 /* Flowing dashes on graph links. */
@@ -108,10 +73,8 @@ body {
 }
 @keyframes mm-blink { 50% { opacity: 0; } }
 
-/* Motion off (App.jsx sets data-motion on <html>; it starts from the
-   computer's "reduce motion" setting and the Motion switch can change it). */
-html[data-motion="reduced"] .blob,
-html[data-motion="reduced"] .glow-border,
+/* Reduce motion (App.jsx sets data-motion on <html> from the device's
+   "reduce motion" setting). */
 html[data-motion="reduced"] .flow,
 html[data-motion="reduced"] .caret { animation: none; }
 
@@ -133,30 +96,30 @@ html[data-motion="reduced"] .flow-dash { animation: none; }
 .time-slider::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(168,85,247,.35), rgba(34,211,238,.35));
+  background: linear-gradient(90deg, rgba(11,95,143,.6), rgba(25,167,224,.6));
 }
 .time-slider::-moz-range-track {
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(168,85,247,.35), rgba(34,211,238,.35));
+  background: linear-gradient(90deg, rgba(11,95,143,.6), rgba(25,167,224,.6));
 }
 .time-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 22px; height: 22px; margin-top: -8px;
   border-radius: 50%;
-  background: #22d3ee;
-  box-shadow: 0 0 0 4px rgba(34,211,238,.25), 0 0 18px rgba(34,211,238,.8);
+  background: #19a7e0;
+  box-shadow: 0 0 0 4px rgba(25,167,224,.25), 0 0 18px rgba(25,167,224,.8);
 }
 .time-slider::-moz-range-thumb {
   width: 22px; height: 22px; border: 0;
   border-radius: 50%;
-  background: #22d3ee;
-  box-shadow: 0 0 0 4px rgba(34,211,238,.25), 0 0 18px rgba(34,211,238,.8);
+  background: #19a7e0;
+  box-shadow: 0 0 0 4px rgba(25,167,224,.25), 0 0 18px rgba(25,167,224,.8);
 }
 .time-slider:disabled { cursor: not-allowed; opacity: .4; }
 
 /* ---- Keyboard focus: always clearly visible -------------------------------- */
 :focus-visible {
-  outline: 2px solid #22d3ee;
+  outline: 2px solid #19a7e0;
   outline-offset: 2px;
 }

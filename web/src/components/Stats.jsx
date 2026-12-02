@@ -6,7 +6,7 @@ import { NEON } from '../lib/look'
 
 const TILES = [
   { key: 'remembered', label: 'Remembered', hint: 'believed right now', colour: NEON.green },
-  { key: 'updated', label: 'Updated', hint: 'moved to history', colour: NEON.purple },
+  { key: 'updated', label: 'Updated', hint: 'moved to history', colour: NEON.sea },
   { key: 'ignored', label: 'Ignored', hint: 'not believed (incl. repeats)', colour: NEON.red },
   { key: 'decisions', label: 'Decisions', hint: 'conflicts resolved', colour: NEON.cyan },
 ]

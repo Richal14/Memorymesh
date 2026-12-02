@@ -19,13 +19,8 @@ export default function BrainPanel({
     // min-w-0: a grid item may otherwise grow to fit its widest child (the 640px
     // graph), which makes phones widen the whole page.
     <section id="memory" aria-label="Your memory" className={`min-w-0 space-y-4 ${className}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3">
-          <h2 className="text-3xl font-bold">🧠 Your memory</h2>
-          <span className="text-white/45">updates live</span>
-        </div>
-        {toolbar}
-      </div>
+      {/* The page around it ("My memory", "Story mode") gives the title. */}
+      <div className="flex flex-wrap items-center justify-end gap-3">{toolbar}</div>
 
       {banner}
       <Stats stats={stats} />
@@ -42,7 +37,7 @@ export default function BrainPanel({
         <div className="glass rounded-[1.75rem] p-8 text-center text-white/50">
           {travelling
             ? 'Nothing was known to be true on that day.'
-            : 'Nothing remembered yet. Say something in the chat, or tap an example.'}
+            : 'Nothing remembered yet. Tell me something on the Home page, or press ↺ Reset to demo.'}
         </div>
       ) : (
         <LayoutGroup>

@@ -5,7 +5,9 @@ Built for SpectoV SNH'26, challenge **SNH-AI-03** (conflict-aware long-term memo
 
 **▶ Live demo:** _link added after deployment_ · works on phones · no sign-up
 
-![MemoryMesh: chat on the left, the memory on the right](screenshots/phaseE-1-dependency-warning-and-links.jpg)
+![MemoryMesh: one box in front of a sea-blue neural mesh](screenshots/redesign-1-front-page.jpg)
+
+![After a fact: what changed, and the topic's story](screenshots/redesign-2-after-a-fact.jpg)
 
 ## The problem, in 10 seconds
 
@@ -65,7 +67,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe dev.py --open
 ```
 
-The browser opens at http://localhost:5173. Click **▶ Story mode**.
+The browser opens at http://localhost:5173. Type something in the box, or open the
+menu (☰, top right) → **Story mode** for the guided demo.
 Run the tests with `.\.venv\Scripts\python.exe -m pytest`.
 
 ## How it works

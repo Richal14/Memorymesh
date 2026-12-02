@@ -15,21 +15,21 @@ export default function StoryBar({ story, captionMs, onPause, onPlay, onNext, on
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 40 }}
       transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-      className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-2xl lg:left-auto lg:right-6 lg:mx-0 lg:w-[min(42rem,54vw)]"
+      className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-2xl"
       role="region"
       aria-label="Story mode"
     >
       <div
-        className="glass rounded-[1.75rem] px-5 py-4 shadow-[0_10px_60px_-10px_rgba(168,85,247,0.6)]"
-        style={{ background: 'rgba(16,12,32,0.82)', borderColor: '#a855f766' }}
+        className="glass rounded-[1.75rem] px-5 py-4 shadow-[0_10px_60px_-10px_rgba(25,167,224,0.5)]"
+        style={{ background: 'rgba(4,12,18,0.86)', borderColor: '#19a7e066' }}
       >
         {/* Progress */}
-        <div className="flex items-center gap-3 text-xs font-semibold uppercase tracking-widest text-neon-purple">
+        <div className="flex items-center gap-3 text-xs font-semibold uppercase tracking-widest text-sea">
           <span>▶ Story mode</span>
           <span className="text-white/50">fact {story.current} of {story.total}</span>
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
             <motion.div
-              className="h-full rounded-full bg-gradient-to-r from-neon-purple via-neon-pink to-neon-cyan"
+              className="h-full rounded-full bg-gradient-to-r from-sea-deep via-sea to-sea-light"
               initial={false}
               animate={{ width: `${progress * 100}%` }}
               transition={{ duration: 0.6 }}
@@ -76,7 +76,7 @@ export default function StoryBar({ story, captionMs, onPause, onPlay, onNext, on
             </button>
           ) : (
             <button onClick={onPlay}
-              className="rounded-2xl bg-gradient-to-r from-neon-purple to-neon-pink px-4 py-2 font-bold">
+              className="rounded-2xl bg-gradient-to-r from-sea-deep to-sea px-4 py-2 font-bold">
               ▶ Play
             </button>
           )}

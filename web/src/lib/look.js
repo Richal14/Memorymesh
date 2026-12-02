@@ -6,14 +6,15 @@ export const NEON = {
   cyan: '#22d3ee', // kept both
   red: '#ff4d6d', // ignored
   grey: '#a1a1b5', // already known
-  purple: '#a855f7',
-  pink: '#ec4899',
+  sea: '#19a7e0', // the brand colour (sea blue)
+  seaLight: '#7fdcff',
+  seaDeep: '#0b5f8f',
   amber: '#fbbf24', // needs review (something it relies on changed)
 }
 
 // The backend's card colours -> our neon colours ("blue" means "kept both").
 export function neonFor(cardColour) {
-  return { green: NEON.green, blue: NEON.cyan, red: NEON.red, grey: NEON.grey }[cardColour] || NEON.purple
+  return { green: NEON.green, blue: NEON.cyan, red: NEON.red, grey: NEON.grey }[cardColour] || NEON.sea
 }
 
 // A soft glow in a colour, for box-shadow.

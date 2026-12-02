@@ -17,7 +17,7 @@ export function summaryLine(s) {
 
 // Falling confetti: plain coloured pieces animated by Framer Motion (no library needed).
 function Confetti({ pieces = 110 }) {
-  const colours = [NEON.green, NEON.cyan, NEON.pink, NEON.purple, '#facc15']
+  const colours = [NEON.green, NEON.cyan, NEON.seaDeep, NEON.sea, '#facc15']
   // Random values are made once (useMemo), so re-renders don't reshuffle them.
   const bits = useMemo(() => Array.from({ length: pieces }, (_, i) => ({
     id: i,
@@ -56,7 +56,7 @@ function Confetti({ pieces = 110 }) {
 
 const TILES = [
   { key: 'remembered', label: 'Remembered', colour: NEON.green },
-  { key: 'updated', label: 'Updated', colour: NEON.purple },
+  { key: 'updated', label: 'Updated', colour: NEON.sea },
   { key: 'ignored', label: 'Ignored', colour: NEON.red },
   { key: 'duplicates', label: 'Duplicates caught', colour: NEON.grey },
 ]
@@ -82,7 +82,7 @@ export default function StorySummary({ summary, confetti, onReplay, onExplore, o
       >
         <div className="text-5xl">🎉</div>
         <h2 className="mt-2 text-3xl font-extrabold sm:text-4xl">
-          <span className="gradient-text">Story complete!</span>
+          <span className="title-glow">Story complete!</span>
         </h2>
         <p className="mx-auto mt-3 max-w-lg text-lg text-white/85 sm:text-xl">{summaryLine(summary)}</p>
         <p className="mt-1 text-sm text-white/45">Every decision was explained, and nothing was deleted.</p>
@@ -106,7 +106,7 @@ export default function StorySummary({ summary, confetti, onReplay, onExplore, o
 
         <div className="mt-7 flex flex-col justify-center gap-2 whitespace-nowrap sm:flex-row">
           <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }} onClick={onReplay}
-            className="rounded-2xl bg-gradient-to-r from-neon-purple via-neon-pink to-neon-cyan px-5 py-3 font-bold">
+            className="rounded-2xl bg-gradient-to-r from-sea-deep via-sea to-sea-light px-5 py-3 font-bold">
             ↺ Watch again
           </motion.button>
           <button onClick={onExplore} className="glass rounded-2xl px-5 py-3 font-semibold">
