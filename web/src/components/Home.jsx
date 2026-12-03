@@ -9,9 +9,11 @@
 //
 // The box is ONE element in both layouts. Framer Motion's `layout` notices that
 // it moved and glides it from the middle to the top, instead of jumping.
+import { useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
 import { topicKey } from '../lib/look'
 import Composer from './Composer'
+import { Explainer, GUIDE, GuideBar } from './Explainer'
 import TopicCard from './TopicCard'
 import WakingUp from './WakingUp'
 import { AnswerBubble, ResultCard, Thinking } from './Reply'
@@ -76,6 +78,26 @@ export default function Home({
   turn, topics, event, onSend, busy, inputRef, reduced, starting, error, onReplay, showTip = false,
 }) {
   const asked = turn !== null
+  const [explainer, setExplainer] = useState(false) // "What is this? (20 sec)"
+  const [guide, setGuide] = useState(null) // guided first try: null = off, 0-2 = step, 3 = done
+  const guiding = guide !== null && guide < GUIDE.length
+
+  // While guiding, a successful send moves on to the next step.
+  async function send(text, source) {
+    const ok = await onSend(text, source)
+    if (ok && guiding) setGuide((step) => step + 1)
+    return ok
+  }
+
+  function startGuide() {
+    setExplainer(false)
+    setGuide(0)
+    setTimeout(() => inputRef?.current?.querySelector('input')?.focus(), 50)
+  }
+
+  // The chips under the box: the guide's one sentence while guiding, the
+  // normal examples on the empty front page, nothing after a message.
+  const examples = guiding ? [{ text: GUIDE[guide].text, source: 'me' }] : asked ? [] : EXAMPLES
 
   return (
     <LayoutGroup>
@@ -118,9 +140,24 @@ export default function Home({
         <motion.div layout transition={GLIDE}
           initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
           className={asked ? 'sticky top-14 z-20 sm:top-16' : ''} /* below the menu icon */>
-          <Composer onSend={onSend} busy={busy} inputRef={inputRef} autoFocus
-            examples={asked ? [] : EXAMPLES} />
+          <Composer onSend={send} busy={busy} inputRef={inputRef} autoFocus examples={examples} />
+          {guide !== null && <GuideBar step={guide} onClose={() => setGuide(null)} />}
         </motion.div>
+
+        {/* For first-time visitors: a 20-second explanation, and a guided first try. */}
+        {!asked && guide === null && (
+          <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm">
+            <button type="button" onClick={() => setExplainer(true)}
+              className="rounded-full px-2 py-1 text-glow/80 underline decoration-sea/40 underline-offset-4 hover:text-head">
+              What is this? <span className="text-muted">(20 sec)</span>
+            </button>
+            <button type="button" onClick={startGuide}
+              className="rounded-full px-2 py-1 text-glow/80 underline decoration-sea/40 underline-offset-4 hover:text-head">
+              Show me in 3 steps
+            </button>
+          </div>
+        )}
+        <Explainer open={explainer} onClose={() => setExplainer(false)} onStartGuide={startGuide} />
 
         {starting && <div className="mt-6"><WakingUp /></div>}
         {error && !starting && !asked && (

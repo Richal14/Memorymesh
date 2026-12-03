@@ -12,9 +12,9 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from memorymesh import config, db, dependencies, llm, temporal
-from memorymesh.models import ACTIVE, SUPERSEDED, Memory
+from memorymesh.models import ACTIVE, SPEAKER, SUPERSEDED, Memory
 from memorymesh.parser import extract_context
-from memorymesh.phrasing import context_phrase, friendly_date, sentence, who
+from memorymesh.phrasing import SPEAKER_NAME, context_phrase, friendly_date, sentence, who
 from memorymesh.rules import day, normalize
 
 # Question keywords -> attribute. Checked in order, first match wins, so
@@ -60,6 +60,12 @@ def based_on_line(answer: Answer) -> str:
 def find_subject(question: str, subjects: list[str], name: str) -> str | None:
     """Which known subject is the question about? Longest name mentioned wins."""
     padded = f" {question} "
+    # "Where does Asha live?" when the visitor told us "My name is Asha".
+    own_name = SPEAKER_NAME.get()
+    if own_name and f" {normalize(own_name)} " in padded:
+        for s in subjects:
+            if s == SPEAKER:
+                return s
     mentioned = [s for s in subjects if normalize(s) and f" {normalize(s)} " in padded]
     if mentioned:
         return max(mentioned, key=len)
@@ -242,7 +248,7 @@ def llm_answer(question: str, memories: list[Memory], client=None) -> Answer:
     )
     client = client or llm.make_client()
     reply = llm.ask(client, config.llm_model(), LLM_PROMPT,
-                    f"MEMORIES:\n{facts}\n\nQUESTION: {question}")
+                    f"MEMORIES:\n{facts}\n\nQUESTION: {question}", seconds=config.AI_READ_SECONDS)
     match = re.search(r"\{.*\}", reply, re.DOTALL)
     data = json.loads(match.group(0)) if match else {}
     text = str(data.get("answer") or "").strip()

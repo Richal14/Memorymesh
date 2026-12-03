@@ -109,13 +109,22 @@ export function CompareCard({ compare }) {
 }
 
 export function Thinking() {
+  // Most messages are read by the built-in patterns in well under a second.
+  // If it takes longer, the AI is reading it: say so (it gives up after ~5 s).
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 900)
+    return () => clearTimeout(timer)
+  }, [])
   return (
-    <div className="flex items-center gap-1.5 px-2 py-3" role="status" aria-label="MemoryMesh is thinking">
+    <div className="flex items-center gap-1.5 px-2 py-3" role="status"
+      aria-label={slow ? 'Checking with AI' : 'MemoryMesh is thinking'}>
       {[0, 1, 2].map((i) => (
         <motion.span key={i} className="h-2.5 w-2.5 rounded-full bg-glow/70"
           animate={{ y: [0, -6, 0], opacity: [0.4, 1, 0.4] }}
           transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.15 }} />
       ))}
+      {slow && <span className="ml-2 text-sm text-muted">Checking with AI…</span>}
     </div>
   )
 }

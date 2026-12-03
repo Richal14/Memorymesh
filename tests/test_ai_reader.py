@@ -92,7 +92,7 @@ def use_fake_ai(monkeypatch, client):
     monkeypatch.setattr(llm, "make_client", lambda: client)
 
 
-def test_chat_uses_the_ai_first(conn, monkeypatch):
+def test_chat_asks_the_ai_when_the_patterns_cannot_read_it(conn, monkeypatch):
     use_fake_ai(monkeypatch, FakeClient(reply(fact("Riya", "description", "kind"),
                                               fact("Riya", "lives_in", "Pune"))))
     results = service.chat(conn, "Riya is kind and lives in Pune", use_llm=True)["results"]
@@ -171,3 +171,46 @@ def test_health_shows_why_the_ai_reader_failed_without_the_key(conn, monkeypatch
     error = service.LAST_AI_ERROR
     assert error["type"] == "RuntimeError"
     assert "AIzaTEST-SECRET-123" not in str(error) and "[key hidden]" in error["message"]
+
+
+# --- Speed: patterns first, the AI only when needed, and never for long ---------------
+def test_sentences_the_patterns_know_never_wait_for_the_ai(conn, monkeypatch):
+    def must_not_be_called():
+        raise AssertionError("the AI was asked although the patterns understood it")
+    monkeypatch.setattr(llm, "make_client", must_not_be_called)
+    [result] = service.chat(conn, "I live in Pune", use_llm=True)["results"]
+    assert result["understood_by"] == "rules"
+
+
+def test_a_slow_ai_is_given_up_on_quickly(conn, monkeypatch):
+    import time
+
+    class SlowClient:
+        """An AI that would take 10 s to answer."""
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kwargs):
+                    time.sleep(10)
+
+    monkeypatch.setattr(llm, "make_client", lambda: SlowClient())
+    monkeypatch.setattr("memorymesh.config.AI_READ_SECONDS", 0.3)
+    start = time.time()
+    [result] = service.chat(conn, "The sky looks strange today", use_llm=True)["results"]
+    assert time.time() - start < 2  # not 10 s
+    assert result["understood_by"] == "note"
+    assert "longer than" in service.LAST_AI_ERROR["message"]
+
+
+def test_cloudflare_runs_the_ai_when_set_up(monkeypatch):
+    from memorymesh import config
+    monkeypatch.setenv("LLM_API_KEY", "sk-or-something")
+    assert config.llm_service() == "openai-compatible"
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct123")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "cf-token")
+    assert config.llm_service() == "cloudflare"
+    assert config.llm_api_key() == "cf-token"
+    assert config.llm_base_url() == "https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1"
+    assert config.llm_model() == "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    monkeypatch.setenv("LLM_USE_CLOUDFLARE", "false")
+    assert config.llm_service() == "openai-compatible"

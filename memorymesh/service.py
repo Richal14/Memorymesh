@@ -14,7 +14,7 @@ from datetime import date
 
 from memorymesh import ask, db, dependencies, naive, notes, phrasing, temporal
 from memorymesh.engine import add_fact, now_iso
-from memorymesh.models import ACTIVE, REJECT, REJECTED, SUPERSEDED, Fact, Memory
+from memorymesh.models import ACTIVE, REJECT, REJECTED, SPEAKER, SUPERSEDED, Fact, Memory
 from memorymesh.parser import (
     Parsed, ParseError, clean, extract_facts, extract_with_llm, parse_sentence, parse_with_llm,
 )
@@ -65,8 +65,29 @@ STATUS_COLOUR = {ACTIVE: "green", SUPERSEDED: "grey", REJECTED: "red"}
 
 
 def default_name() -> str:
-    """Who "I" means when no name is given (set MEMORYMESH_USER_NAME to change)."""
-    return os.getenv("MEMORYMESH_USER_NAME", "").strip() or "Richal"
+    """Who "I" means: "You" (shown as "you"), unless MEMORYMESH_USER_NAME says otherwise.
+
+    Visitors are never given someone else's name. If they tell us theirs
+    ("My name is Asha"), cards use it from then on (see known_name).
+    """
+    return os.getenv("MEMORYMESH_USER_NAME", "").strip() or SPEAKER
+
+
+def known_name(conn) -> str | None:
+    """The visitor's own name, if they told us ("My name is Asha"); else None."""
+    for memory in reversed(db.history(conn, SPEAKER, "name")):
+        if memory.status == ACTIVE:
+            return memory.value
+    return None
+
+
+def use_known_name(conn):
+    """Word this request's cards with the visitor's name, if they gave one.
+
+    Returns a token for phrasing.SPEAKER_NAME.reset(); the API calls it at the
+    start of every request (each request has its own copy of the setting).
+    """
+    return phrasing.SPEAKER_NAME.set(known_name(conn))
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +163,9 @@ def remember(conn, fact: Fact, use_llm: bool = False) -> dict:
     memory = db.get_memory(conn, result.memory_id)
     related = db.get_memory(conn, decision.related_memory_id) if decision.related_memory_id else None
     card = phrasing.result_card(decision.action, memory, related, decision.reason, decision.engine)
+    if memory.subject == SPEAKER and memory.attribute == "name" and memory.status == ACTIVE:
+        # "My name is Asha": from the NEXT card on, say "Asha" instead of "you".
+        phrasing.SPEAKER_NAME.set(memory.value)
     return {
         "decision": {
             "action": decision.action,
@@ -408,31 +432,40 @@ READ_BY = {
 FILLER_REASON = "Nothing to remember here (a greeting or filler), so I didn't store it."
 
 
+def read_with_ai(text: str, name: str) -> list | None:
+    """Ask the AI to read one sentence part; None when it can't (slow, unsure, off)."""
+    try:
+        return [(fact, clean(text), "ai") for fact in extract_with_llm(text, name)]
+    except Exception as error:
+        # AI unavailable, too slow (config.AI_READ_SECONDS), unsure, or its answer
+        # failed the checks: a note is kept instead. Say why in the server log
+        # (Render → Logs). Only the kind of error: never the sentence or key.
+        log.warning("AI reader not used: %s: %s", type(error).__name__, str(error)[:200])
+        remember_ai_error(error)
+        return None
+
+
 def read_sentence(sentence: str, name: str, use_llm: bool) -> tuple[list, list]:
     """Understand one sentence, never storing blindly. Three tries, in order:
 
-    1. the AI (only with a key): any sentence -> checked facts (parser.extract_with_llm)
-    2. the built-in patterns: the sentences they know, offline
+    1. the built-in patterns: instant and offline, for the sentences they know
+    2. the AI (only with a key), for the parts the patterns couldn't read: any
+       sentence -> checked facts (parser.extract_with_llm), within a few seconds
     3. a note: the words as typed, compared with older notes (notes.py)
-    Greetings and filler are skipped. Returns ([(Parsed, text, how)], [skipped]).
+    The patterns go first because they answer in milliseconds; the AI took
+    10-40 s on the free online models. Greetings and filler are skipped.
+    Returns ([(Parsed, text, how)], [skipped]).
     """
-    if use_llm:
-        try:
-            facts = extract_with_llm(sentence, name)
-            return [(fact, clean(sentence), "ai") for fact in facts], []
-        except Exception as error:
-            # AI unavailable, unsure, or its answer failed the checks: the patterns
-            # take over. Say why in the server log (Render → Logs), so a broken key
-            # or model is noticed. Only the kind of error: never the sentence or key.
-            log.warning("AI reader not used, patterns took over: %s: %s",
-                        type(error).__name__, str(error)[:200])
-            remember_ai_error(error)
     found = extract_facts(sentence, name)
     understood = [(fact, text, "rules") for fact, text in zip(found.facts, found.texts)]
     skipped = []
     for text, _reason in found.not_understood:
         if notes.is_filler(text):
             skipped.append({"text": text, "reason": FILLER_REASON})
+            continue
+        read = read_with_ai(text, name) if use_llm else None
+        if read:
+            understood.extend(read)
         else:
             understood.append((Parsed(*notes.note_parts(text, name)), text, "note"))
     if not understood and not skipped:

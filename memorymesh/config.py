@@ -21,6 +21,14 @@ DEFAULT_LLM_MODEL = "llama-3.3-70b-versatile"
 # Give up on an LLM request after this many seconds and fall back to the rules.
 LLM_TIMEOUT_SECONDS = 20
 
+# Reading a sentence or answering a question waits at most this long for the AI;
+# after that the built-in patterns (or a note) answer at once. Chat must feel instant.
+AI_READ_SECONDS = 5
+
+# Cloudflare Workers AI can also run the AI (fast, free daily allowance). Used
+# instead of LLM_API_KEY when CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN are set.
+DEFAULT_CLOUDFLARE_LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+
 
 def db_path() -> str:
     """Where the memory is stored: a SQLite file, or a PostgreSQL address.
@@ -32,8 +40,22 @@ def db_path() -> str:
             or os.getenv("MEMORYMESH_DB_PATH") or DEFAULT_DB_PATH)
 
 
+def llm_service() -> str:
+    """Which service runs the AI: "cloudflare", "openai-compatible" or "" (none).
+
+    Cloudflare wins when its two settings are present (it is much faster than
+    the free OpenRouter models). LLM_USE_CLOUDFLARE=false keeps LLM_API_KEY's service.
+    """
+    use_cloudflare = os.getenv("LLM_USE_CLOUDFLARE", "true").strip().lower() not in {"false", "0", "no", "off"}
+    if use_cloudflare and os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() and os.getenv("CLOUDFLARE_API_TOKEN", "").strip():
+        return "cloudflare"
+    return "openai-compatible" if os.getenv("LLM_API_KEY", "").strip() else ""
+
+
 def llm_api_key() -> str:
-    """The LLM API key, or an empty string when none is set."""
+    """The AI's API key (or Cloudflare token), or an empty string when none is set."""
+    if llm_service() == "cloudflare":
+        return os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
     return os.getenv("LLM_API_KEY", "").strip()
 
 
@@ -53,12 +75,17 @@ def llm_judges_conflicts() -> bool:
 
 
 def llm_base_url() -> str:
-    """Address of the OpenAI-compatible API (Groq, Gemini, ...)."""
+    """Address of the OpenAI-compatible API (Cloudflare, Groq, Gemini, OpenRouter...)."""
+    if llm_service() == "cloudflare":
+        account = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+        return f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1"
     return os.getenv("LLM_BASE_URL", "").strip() or DEFAULT_LLM_BASE_URL
 
 
 def llm_model() -> str:
     """Name of the model to ask, e.g. "llama-3.3-70b-versatile"."""
+    if llm_service() == "cloudflare":
+        return os.getenv("CLOUDFLARE_LLM_MODEL", "").strip() or DEFAULT_CLOUDFLARE_LLM_MODEL
     return os.getenv("LLM_MODEL", "").strip() or DEFAULT_LLM_MODEL
 
 

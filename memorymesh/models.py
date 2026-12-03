@@ -17,6 +17,10 @@ COEXIST = "COEXIST"  # Both facts can be true at the same time.
 REJECT = "REJECT"    # New fact is weaker than (or a copy of) what we already know.
 
 # Memory statuses stored in the "status" column.
+# Who "I" means when the visitor hasn't told us their name. Shown as "you"
+# ("You now live in Pune", "Where you live"); see phrasing.speak().
+SPEAKER = "You"
+
 ACTIVE = "active"            # Currently believed.
 SUPERSEDED = "superseded"    # Replaced or refined by a newer memory.
 REJECTED = "rejected"        # Kept for the record, but not believed.

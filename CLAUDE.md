@@ -391,8 +391,11 @@ benchmark_results.json  Benchmark scores the test compares against
 
 ### Reading ANY sentence (chat: `service.read_sentence`)
 
-- Order, per statement sentence: (1) AI `parser.extract_with_llm` (only with a key and
-  `use_llm`), (2) the built-in patterns `extract_facts`, (3) each part they can't read
+- Order, per statement sentence: (1) the built-in patterns `extract_facts` (instant),
+  (2) for each part they can't read, the AI `parser.extract_with_llm` (only with a key
+  and `use_llm`; HARD deadline `config.AI_READ_SECONDS` = 5 via `llm.ask(seconds=)`,
+  a thread + future, because the client timeout only limits each wait for data and
+  free models took 10–165 s; `max_retries=0`), (3) otherwise the part
   becomes a NOTE (attribute `note`, value = the words as typed, subject from
   `notes.note_subject`). Filler ("hi", "lol what", "thanks") is never stored; the
   "nothing to remember" line is shown only if the message stored and asked nothing.
@@ -410,6 +413,37 @@ benchmark_results.json  Benchmark scores the test compares against
   into a fact" never reaches the UI (a test checks). `/facts` (single sentence, used
   by Streamlit) is unchanged: unknown sentences still get a 422 there.
 - The benchmark uses only the patterns, so its numbers are unaffected.
+
+### The speaker is "you" (`models.SPEAKER` = "You")
+
+- "I/my" are stored under the subject "You" (`service.default_name()`; the env
+  MEMORYMESH_USER_NAME overrides; tests/conftest.py sets it to "Richal" because the older
+  tests were written about Richal; tests/test_speaker.py removes it). The demo / Story
+  mode is still explicitly about Richal (demo.py).
+- `phrasing.speak()` words it: "You live in Pune", "Where you live", "Your diet",
+  "Where your brother lives" (`second_person()` verbs). Only the first mention changes.
+- "My name is Asha" → (You, name, Asha). `service.known_name()`; the API sets
+  `phrasing.SPEAKER_NAME` (a ContextVar) per request in `memory()`, and `remember()` sets
+  it right after a name fact, so later cards say "Asha lives in Pune". `ask.find_subject`
+  maps "Asha" in a question to "You". Each visitor has their own name.
+- `parser.looks_valid` lets "You"/"Your …" through the pronoun guard.
+
+### Speed (live site)
+
+- Measured: AI reading 9–38 s per message (OpenRouter free models, even 165 s), the rest
+  0.4 s. Fixes: patterns first, AI only for unread parts, 5 s hard deadline, and the AI
+  runs on Cloudflare Workers AI when CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN are set
+  (`config.llm_service()`: OpenAI-compatible `/ai/v1`, model
+  `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `CLOUDFLARE_LLM_MODEL` overrides,
+  `LLM_USE_CLOUDFLARE=false` keeps LLM_API_KEY's service). `Thinking` shows
+  "Checking with AI…" after 0.9 s.
+
+### First-time visitors (`Explainer.jsx`)
+
+- Under the chips on the empty Home: "What is this? (20 sec)" (dialog: 4 points, Esc/✕/
+  backdrop close, "Try it in 3 steps") and "Show me in 3 steps". The guide (`GUIDE`):
+  I live in Delhi → I moved to Pune → Where do I live?; the chips show only the current
+  step's sentence; `GuideBar` under the box; a successful send advances; ✕ stops.
 
 ### Parser safety (`parser.py`)
 

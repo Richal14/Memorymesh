@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from memorymesh import config, llm
+from memorymesh.models import SPEAKER
 
 
 @dataclass
@@ -252,8 +253,7 @@ def resolve_subject(subject: str, name: str) -> str:
     if lower in {"i", "me", "my", "myself"}:
         return name
     if lower.startswith("my "):
-        owner = name + ("'" if name.endswith("s") else "'s")
-        return f"{owner} {subject[3:]}"
+        return f"{_possessive(name)} {subject[3:]}"
     return subject
 
 
@@ -277,7 +277,9 @@ DEPENDENCY_PATTERNS = [
 
 
 def _possessive(name: str) -> str:
-    """"Richal" -> "Richal's"."""
+    """"Richal" -> "Richal's", the speaker "You" -> "Your"."""
+    if name == SPEAKER:
+        return "Your"
     return name + ("'" if name.endswith("s") else "'s")
 
 
@@ -321,6 +323,9 @@ def looks_valid(parsed: Parsed) -> bool:
     subject_words = parsed.subject.lower().split()
     if not 1 <= len(subject_words) <= 5 or "," in parsed.subject:
         return False
+    # The speaker ("You", "Your brother") is a real subject, not a stray pronoun.
+    if parsed.subject == SPEAKER or parsed.subject.startswith("Your "):
+        subject_words = subject_words[1:]
     if any(word in BAD_SUBJECT_WORDS for word in subject_words):
         return False
     value_words = parsed.value.split()
@@ -448,7 +453,8 @@ Reply with ONLY a JSON object:
 def parse_with_llm(sentence: str, name: str, client=None) -> Parsed:
     """Ask the LLM to understand a sentence. Raises on any problem."""
     client = client or llm.make_client()
-    reply = llm.ask(client, config.llm_model(), LLM_PROMPT.replace("NAME", name), sentence)
+    reply = llm.ask(client, config.llm_model(), LLM_PROMPT.replace("NAME", name), sentence,
+                    seconds=config.AI_READ_SECONDS)
     match = re.search(r"\{.*\}", reply, re.DOTALL)
     if not match:
         raise ParseError("LLM reply contained no JSON.")
@@ -550,7 +556,7 @@ def extract_with_llm(sentence: str, name: str, today: date | None = None, client
     today = today or date.today()
     client = client or llm.make_client()
     prompt = EXTRACT_PROMPT.replace("NAME", name).replace("TODAY", today.isoformat())
-    reply = llm.ask(client, config.llm_model(), prompt, sentence)
+    reply = llm.ask(client, config.llm_model(), prompt, sentence, seconds=config.AI_READ_SECONDS)
     match = re.search(r"\{.*\}", reply, re.DOTALL)
     if not match:
         raise ParseError("The AI's reply contained no JSON.")

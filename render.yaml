@@ -20,8 +20,9 @@ services:
         sync: false
       - key: LLM_API_KEY         # the OpenRouter key (asked for, kept secret); empty = rules only
         sync: false
-      # Voice typing on iPhone/iPad/Firefox/Safari (Whisper). Cloudflare is used
-      # first (free every day); Groq is the alternative. All kept secret.
+      # Cloudflare Workers AI (free every day): voice typing on iPhone/iPad/Firefox/
+      # Safari (Whisper) AND the fast AI reader (Llama 3.3 70B), instead of OpenRouter.
+      # Groq is the voice alternative. All kept secret.
       - key: CLOUDFLARE_ACCOUNT_ID
         sync: false
       - key: CLOUDFLARE_API_TOKEN

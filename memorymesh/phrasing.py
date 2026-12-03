@@ -5,11 +5,13 @@ They work with both Fact and Memory objects, since both have subject,
 attribute, value, context, source, confidence and valid_from.
 """
 
+import re
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 
 from memorymesh.models import (
-    ACTIVE, ADD, COEXIST, MODIFY, REJECT, REJECTED, REPLACE, SUPERSEDED,
+    ACTIVE, ADD, COEXIST, MODIFY, REJECT, REJECTED, REPLACE, SPEAKER, SUPERSEDED,
 )
 from memorymesh.rules import (
     DEFAULT_TRUST, REJECT_MARGIN, SOURCE_TRUST, day, is_refinement, normalize, strength,
@@ -79,13 +81,66 @@ ACTION_VERBS = {
 }
 
 
+# ---------------------------------------------------------------------------
+# The speaker: "I" is stored as "You". Until the visitor tells us their name,
+# sentences about them are in the second person ("You now live in Pune",
+# "Where you live"). Once they do ("My name is Asha"), the API puts the name
+# here for that request, and the same facts read "Asha now lives in Pune".
+# ---------------------------------------------------------------------------
+SPEAKER_NAME: ContextVar[str | None] = ContextVar("speaker_name", default=None)
+
+# Third person -> second person for the verb after "you": "lives" -> "live".
+IRREGULAR = {"is": "are", "was": "were", "has": "have", "does": "do"}
+
+
+def second_person(verb: str) -> str:
+    """"lives" -> "live", "is" -> "are", "studies" -> "study", "lived" -> "lived"."""
+    lower = verb.lower()
+    if lower in IRREGULAR:
+        return IRREGULAR[lower]
+    if not lower.endswith("s") or lower.endswith(("ss", "us")) or len(lower) < 3:
+        return verb  # past tense ("lived"), or not a verb at all
+    if lower.endswith("ies"):
+        return verb[:-3] + "y"
+    if lower.endswith(("shes", "ches", "xes", "zes", "oes", "sses")):
+        return verb[:-2]
+    return verb[:-1]
+
+
+def speak(text: str, subject: str) -> str:
+    """Word a sentence or title about the speaker properly.
+
+    "You lives in Pune" -> "You live in Pune";  "Where You lives" -> "Where you live";
+    "You's diet" -> "Your diet". With a known name: "Asha lives in Pune".
+    Only the first mention is changed, so a value containing "You" is left alone.
+    """
+    if not (subject == SPEAKER or subject.startswith("Your ")):
+        return text
+    name = SPEAKER_NAME.get()
+    if name:
+        text = re.sub(r"\bYou's\b|\bYour\b", possessive(name), text, count=1)
+        return re.sub(r"\bYou\b", name, text, count=1)
+    if subject.startswith("Your "):  # "Your brother": third person, just the right case
+        return re.sub(r"(?<=\w )Your\b", "your", text, count=1)
+
+    def fix(match: re.Match) -> str:
+        start = match.start() == 0
+        if match.group(1):  # "You's" -> "Your"
+            return "Your" if start else "your"
+        now, verb = match.group(2) or "", match.group(3) or ""
+        word = "You" if start else "you"
+        return word + now + (" " + second_person(verb) if verb else "")
+
+    return re.sub(r"\bYou(?:('s)|( now)?(?: (\w+))?)", fix, text, count=1)
+
+
 def who(source: str) -> str:
     """"user" -> "you", "colleague" -> "a colleague"."""
     return SOURCE_LABELS.get(source, source.replace("_", " "))
 
 
 def possessive(name: str) -> str:
-    """"Richal" -> "Richal's", "James" -> "James'"."""
+    """"Richal" -> "Richal's", "James" -> "James'" (the speaker: "You's", fixed by speak())."""
     return name + ("'" if name.endswith("s") else "'s")
 
 
@@ -127,6 +182,7 @@ def topic_title(subject: str, attribute: str) -> str:
         title = f"What {subject} {attribute}"  # "What Asha plays"
     else:
         title = f"{possessive(subject)} {attribute.replace('_', ' ')}"
+    title = speak(title, subject)
     return title[:1].upper() + title[1:]
 
 
@@ -166,7 +222,7 @@ def sentence(item, now: bool = False, past: bool = False) -> str:
         s=item.subject, sp=possessive(item.subject), v=item.value,
         attr=attribute.replace("_", " "),
     )
-    return text + context_phrase(item.context)
+    return speak(text, item.subject) + context_phrase(item.context)
 
 
 def clean_reason(reason: str) -> str:

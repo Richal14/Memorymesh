@@ -11,6 +11,8 @@ app never breaks because of the LLM.
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as WaitTooLong
 
 from openai import OpenAI
 
@@ -53,17 +55,21 @@ class LLMError(Exception):
 def make_client() -> OpenAI:
     """Create an API client from the settings in .env."""
     if not config.llm_configured():
-        raise LLMError("No LLM_API_KEY is set.")
+        raise LLMError("No AI key is set.")
     return OpenAI(
         api_key=config.llm_api_key(),
         base_url=config.llm_base_url(),
         timeout=config.LLM_TIMEOUT_SECONDS,
-        max_retries=1,  # one quick retry helps with free-tier rate limits
+        max_retries=0,  # no hidden retries: a slow or busy AI falls back at once
     )
 
 
-def ask(client, model: str, system: str, user: str) -> str:
-    """Send one chat request and return the reply text."""
+# A few helper threads, so a slow AI can be given up on after a deadline.
+_WAITERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ai")
+
+
+def _ask_now(client, model: str, system: str, user: str) -> str:
+    """Send one chat request and wait for the reply text."""
     response = client.chat.completions.create(
         model=model,
         temperature=0,  # 0 = as predictable as possible: same input, same answer
@@ -73,6 +79,22 @@ def ask(client, model: str, system: str, user: str) -> str:
         ],
     )
     return response.choices[0].message.content or ""
+
+
+def ask(client, model: str, system: str, user: str, seconds: float | None = None) -> str:
+    """Send one chat request and return the reply text.
+
+    seconds = a HARD deadline. The client's own timeout only limits each wait
+    for data (free services kept us waiting minutes), so we stop waiting
+    ourselves: after `seconds`, LLMError, and the caller falls back at once.
+    """
+    if seconds is None:
+        return _ask_now(client, model, system, user)
+    future = _WAITERS.submit(_ask_now, client, model, system, user)
+    try:
+        return future.result(timeout=seconds)
+    except WaitTooLong:
+        raise LLMError(f"The AI took longer than {seconds:g} s.") from None
 
 
 def build_prompt(fact: Fact, existing: list[Memory]) -> str:

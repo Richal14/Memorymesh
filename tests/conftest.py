@@ -14,6 +14,9 @@ import pytest
 def no_real_llm(monkeypatch):
     """Make sure no test can accidentally use a real LLM key or online database."""
     monkeypatch.setenv("LLM_API_KEY", "")
+    # The older tests were written about "Richal"; visitors are called "you"
+    # (tests/test_speaker.py checks that with this setting removed).
+    monkeypatch.setenv("MEMORYMESH_USER_NAME", "Richal")
     monkeypatch.setenv("GROQ_API_KEY", "")  # voice typing: never a real speech service
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "")
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "")

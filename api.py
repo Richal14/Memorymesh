@@ -301,6 +301,8 @@ def key_type(key: str) -> str:
     """Which service an API key belongs to, from its well-known prefix. Reveals nothing else."""
     if not key:
         return "none"
+    if config.llm_service() == "cloudflare":
+        return "cloudflare"
     for prefix, name in (("sk-or-", "openrouter"), ("gsk_", "groq"), ("AIza", "gemini"), ("sk-", "openai")):
         if key.startswith(prefix):
             return name
@@ -351,9 +353,12 @@ def create_app(db_path: str | None = None, writes_per_minute: int | None = None,
         with lock:
             connection = conn(space)
             connection.owner = visitor
+            # Cards say "you", or the visitor's own name once they told it.
+            name_token = service.use_known_name(connection)
             try:
                 yield connection
             finally:
+                phrasing.SPEAKER_NAME.reset(name_token)
                 connection.owner = db.LOCAL_OWNER
 
     def llm_allowed(requested: bool | None) -> bool:
