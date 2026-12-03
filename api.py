@@ -22,6 +22,8 @@ Endpoints
     GET  /export      download everything in your memory as JSON
     POST /reset       erase YOUR memories in one space
     GET  /health      is the server (and its database) up? Used by the host
+    GET  /transcribe  can this server turn recorded voice into text?
+    POST /transcribe  a short voice recording (raw audio body) -> text (never stored)
 
 Online safety: every visitor (internet address) may send at most
 MEMORYMESH_WRITES_PER_MINUTE changes and MEMORYMESH_READS_PER_MINUTE requests
@@ -45,9 +47,10 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from memorymesh import benchmark, config, db, phrasing, service
+from memorymesh import benchmark, config, db, phrasing, service, voice
 from memorymesh.demo import DEMO_CAPTIONS, DEMO_FACTS
 from memorymesh.engine import now_iso as engine_now
 from memorymesh.parser import ParseError
@@ -418,7 +421,40 @@ def create_app(db_path: str | None = None, writes_per_minute: int | None = None,
                 "service": config.llm_base_url().split("/")[2] if "//" in config.llm_base_url() else "",
                 "last_reader_error": service.LAST_AI_ERROR or None,
             },
+            # Voice typing for iPhones/Firefox (a GROQ_API_KEY is set; never the key).
+            "voice": {"configured": config.voice_configured(), "model": config.voice_model()},
         }
+
+    @app.get("/transcribe")
+    def transcribe_available():
+        """Can this server turn a voice recording into text? (The mic button asks.)"""
+        return {"available": config.voice_configured(), "languages": voice.LANGUAGES}
+
+    @app.post("/transcribe")
+    async def transcribe(request: Request,
+                         lang: Literal["en", "hi", "kn"] = Query("en", description="Spoken language.")):
+        """Turn a short voice recording into text. The audio is never stored.
+
+        The browser sends the recording itself as the request body, with its
+        format as the Content-Type (e.g. audio/mp4 from an iPhone). Nothing is
+        remembered: the text goes back into the box for the person to check.
+        """
+        if not config.voice_configured():
+            raise HTTPException(status_code=503, detail="Recording voice isn't set up on this server yet. You can still type.")
+        if voice.file_name(request.headers.get("content-type")) is None:
+            raise HTTPException(status_code=415, detail="This browser recorded in a format I can't read. You can still type.")
+        size = request.headers.get("content-length", "")
+        if size.isdigit() and int(size) > voice.MAX_AUDIO_BYTES:
+            raise HTTPException(status_code=413, detail="That recording is too long. Please keep it under 30 seconds.")
+        audio = await request.body()
+        try:
+            # The Groq call blocks for a second or two: run it off the main loop.
+            text = await run_in_threadpool(voice.transcribe, audio, request.headers.get("content-type"), lang)
+        except voice.VoiceError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        finally:
+            del audio  # the recording is gone as soon as we have the text
+        return {"text": text}
 
     @app.post("/facts", response_model=FactResult, status_code=201)
     def add_fact(fact_in: FactIn, space: Space = SPACE_QUERY, visitor: str = VISITOR):

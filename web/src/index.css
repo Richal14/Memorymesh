@@ -215,3 +215,19 @@ html[data-motion="reduced"] .flow-dash { animation: none; }
 @media (max-height: 500px) {
   .replay-pill { display: none; }
 }
+
+/* ---- Voice typing (VoiceButton.jsx) ----------------------------------------- */
+/* Recording: the mic is red and pulses outwards. */
+.mic-live { animation: mm-mic-pulse 1.3s ease-out infinite; }
+@keyframes mm-mic-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 92, 122, 0.55); }
+  100% { box-shadow: 0 0 0 12px rgba(255, 92, 122, 0); }
+}
+html[data-motion="reduced"] .mic-live { animation: none; box-shadow: 0 0 0 3px rgba(255, 92, 122, 0.35); }
+/* Turning speech into text: a small spinning ring in place of the mic. */
+.mic-spinner {
+  width: 18px; height: 18px; border-radius: 9999px;
+  border: 2px solid rgba(143, 184, 196, 0.3); border-top-color: var(--color-sea);
+  animation: mm-mic-spin 0.8s linear infinite;
+}
+@keyframes mm-mic-spin { to { transform: rotate(360deg); } }

@@ -20,6 +20,8 @@ services:
         sync: false
       - key: LLM_API_KEY         # the OpenRouter key (asked for, kept secret); empty = rules only
         sync: false
+      - key: GROQ_API_KEY        # voice typing on iPhone/iPad/Firefox/Safari (Whisper); kept secret
+        sync: false
       # Not secret: which AI service and model the key belongs to (OpenRouter, a free
       # model). Gemini refuses requests from this server's location ("User location
       # is not supported"), so the server uses OpenRouter; the laptop can use either.

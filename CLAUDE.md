@@ -85,6 +85,7 @@ web/                    React 19 + Vite 8 + Tailwind 4 + Framer Motion frontend 
 api.py                  FastAPI backend: create_app(db_path) + module-level `app`.
                         POST /chat, POST /facts, GET /topics (?as_of=), GET /timeline,
                         POST /ask, POST /compare, GET /benchmark, GET /stats, GET /graph,
+                        GET/POST /transcribe (voice → text, never stored),
                         GET /demo, POST /demo/next, GET /reviews, GET /export,
                         POST /reset; ?space=main|demo; X-Visitor-Id header
 app.py                  Streamlit UI (kept as a backup front end; works on its own).
@@ -117,6 +118,8 @@ memorymesh/
   ratelimit.py          RateLimiter (per visitor address, per minute) + client_address
   notes.py              Notes (sentences no pattern fits): is_filler, note_subject, note_parts
   engine.py             add_fact(conn, fact): look up, decide, save, log in one transaction
+  voice.py              transcribe(audio, type, lang): Groq Whisper speech-to-text for
+                        the mic's "record" way; VoiceError = friendly message; no storage
   llm.py                Optional LLM engine: decide() asks an OpenAI-compatible API,
                         validates the JSON reply strictly, raises LLMError on any problem
   config.py             Reads settings from environment / .env (read on each call)
@@ -148,6 +151,8 @@ tests/
   test_notes.py         Note words/opposites, note decisions, note subjects, filler, chat offline
   test_ai_reader.py     extract_with_llm with a FakeClient: several facts, grounding, broken
                         replies, chat AI → patterns → note, no AI call without a key
+  test_voice.py         /transcribe with a fake Groq client: formats, languages, limits,
+                        no key (503), friendly errors, nothing stored
   test_pg.py            pg helpers; REAL PostgreSQL tests run only if
                         MEMORYMESH_TEST_DATABASE_URL is set (random visitor, cleaned up)
 pytest.ini              Lets tests import memorymesh from the project root
@@ -268,8 +273,24 @@ benchmark_results.json  Benchmark scores the test compares against
   mode has no box.
 - BrainPanel needs `min-w-0`: otherwise the 640px graph widens the page and phones
   zoom out (it happened: 681px page on a 375px phone).
-- Voice: browser speech recognition (button hidden if missing), friendly errors for
-  blocked mic / no speech / offline.
+- Voice (`VoiceButton.jsx` + `lib/voice.js`): tap to start, tap to stop; also stops
+  after 3 s of silence (`SILENCE_MS`) or 30 s (`MAX_MS`). Red pulsing mic, a 5-bar wave
+  from the loudness, "Listening…". Text goes INTO the box (after what was typed),
+  never sent by itself. Two ways: "live" = built-in recognition, only where reliable
+  (`liveIsReliable`: real Chrome/Edge, not iOS/Brave/Opera/Samsung), lang from ☰ →
+  "🎤 I speak" (en-IN / hi-IN / kn-IN, localStorage `mm-voice-lang`), words appear
+  while speaking; Android uses continuous=false (it repeats words otherwise).
+  "record" = MediaRecorder (iOS/Safari: audio/mp4; Chrome webm; Firefox ogg) →
+  `POST /transcribe?lang=` (raw audio body) → `voice.py` → Groq Whisper
+  (`GROQ_API_KEY`, Render only; `whisper-large-v3-turbo`). Never stored; silence is
+  never uploaded. AudioContext is made INSIDE the tap (iOS). If the analyser hears
+  exact zeros for 1.5 s it's distrusted (some phones), then only tap / 30 s stop.
+  No Groq key → Safari/iOS fall back to their built-in recognition; no way at all →
+  no button. A live "network" error switches to "record" (`liveBroken`).
+  Friendly messages: blocked mic with iPhone / Android / computer steps, no speech,
+  offline, server error. `tools/voice_check.py` (Playwright, fake mic WAVs, faked
+  /transcribe) checks all of it; Playwright's WebKit on Windows has no MediaRecorder
+  and its Firefox is blocked by Windows here, so those were checked by feature only.
 - Accessibility: skip link to the box, the reply area is `aria-live=polite`, typed
   answers give screen readers the full text once (`sr-only`), "Who said this?" is a
   labelled native <select>, menu: `aria-expanded`, Esc closes, focus goes to the first

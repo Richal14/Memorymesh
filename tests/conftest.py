@@ -14,6 +14,7 @@ import pytest
 def no_real_llm(monkeypatch):
     """Make sure no test can accidentally use a real LLM key or online database."""
     monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")  # voice typing: never the real Groq service
     monkeypatch.delenv("DATABASE_URL", raising=False)
     # Personal .env choices must not change how tests behave.
     monkeypatch.delenv("LLM_JUDGES_CONFLICTS", raising=False)

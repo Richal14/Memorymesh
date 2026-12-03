@@ -2,6 +2,7 @@
 // the title, the box and the example chips. Everything else lives behind it.
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { VOICE_LANGS, getVoiceLang, setVoiceLang } from '../lib/voice'
 
 export const PAGES = [
   { id: 'home', label: 'Home', icon: '⌂', hint: 'Tell me something' },
@@ -13,6 +14,7 @@ export const PAGES = [
 
 export default function Menu({ page, onGo, reduced, onToggleReduced, onReplayIntro }) {
   const [open, setOpen] = useState(false)
+  const [voiceLang, setLang] = useState(() => getVoiceLang().id)
   const button = useRef(null)
   const panel = useRef(null)
 
@@ -79,6 +81,14 @@ export default function Menu({ page, onGo, reduced, onToggleReduced, onReplayInt
                 <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-head transition-[left] ${reduced ? 'left-[1.15rem]' : 'left-0.5'}`} />
               </span>
             </button>
+            <label className="flex w-full items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-head/90 hover:bg-white/5">
+              <span>🎤 I speak</span>
+              <select value={voiceLang} aria-label="Language you speak to the microphone"
+                onChange={(e) => { setLang(e.target.value); setVoiceLang(e.target.value) }}
+                className="source-select min-w-0 cursor-pointer appearance-none rounded-full border-0 bg-white/5 py-1 pl-2.5 pr-6 text-sm text-head hover:bg-white/10 focus:outline-none [&>option]:bg-ink">
+                {VOICE_LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+              </select>
+            </label>
             <button onClick={() => { setOpen(false); onReplayIntro() }}
               className="flex w-full items-center rounded-2xl px-3 py-2.5 text-left text-head/90 hover:bg-white/5">
               ↺ Replay intro

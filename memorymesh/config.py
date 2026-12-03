@@ -78,3 +78,26 @@ def writes_per_minute() -> int:
 def reads_per_minute() -> int:
     """Rate limit: all requests one visitor may send per minute. 0 = no limit."""
     return _int_setting("MEMORYMESH_READS_PER_MINUTE", 600)
+
+
+# ---------------------------------------------------------------------------
+# Voice typing (memorymesh/voice.py): Groq's free Whisper speech-to-text.
+# Only used by phones/browsers without good built-in speech recognition.
+# ---------------------------------------------------------------------------
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_VOICE_MODEL = "whisper-large-v3-turbo"
+
+
+def groq_api_key() -> str:
+    """The Groq key for speech-to-text, or an empty string (set on Render only)."""
+    return os.getenv("GROQ_API_KEY", "").strip()
+
+
+def voice_configured() -> bool:
+    """True when recorded voice can be turned into text on this server."""
+    return bool(groq_api_key())
+
+
+def voice_model() -> str:
+    """Which Whisper model to use (override with VOICE_MODEL)."""
+    return os.getenv("VOICE_MODEL", "").strip() or DEFAULT_VOICE_MODEL

@@ -105,6 +105,30 @@ export const api = {
   demoLoad: (space) => post(`/demo/load?space=${space}`), // "Reset to demo"
   reset: (space) => post(`/reset?space=${space}`),
   export: (space) => request(`/export?space=${space}`),
+  voiceInfo: () => request('/transcribe'), // can the server turn recordings into text?
+  transcribe, // a voice recording -> text (see below)
+}
+
+// Voice typing (iPhone, iPad, Firefox, Safari): send the recording itself as the
+// request body, in the format the browser recorded (e.g. audio/mp4 on iPhones).
+// The server turns it into text and keeps nothing.
+async function transcribe(clip, type, lang) {
+  let response
+  try {
+    response = await fetch(`/api/transcribe?lang=${encodeURIComponent(lang)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': type, 'X-Visitor-Id': visitorId() },
+      body: clip,
+    })
+  } catch {
+    throw offlineError()
+  }
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(typeof data.detail === 'string' ? data.detail
+      : "I couldn't turn that into words right now. Please try again, or type.")
+  }
+  return data
 }
 
 // "Download my memory": fetch everything and save it as a .json file.

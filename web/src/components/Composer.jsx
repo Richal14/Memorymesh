@@ -7,9 +7,9 @@
 //
 // The same box takes facts ("I moved to Pune") and questions ("Where do I
 // live?"); the backend works out which is which.
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { NEON, glow } from '../lib/look'
+import VoiceButton from './VoiceButton'
 
 export const SOURCES = [
   { id: 'me', label: 'Me', icon: '🙋' },
@@ -19,57 +19,10 @@ export const SOURCES = [
 ]
 
 // ---------------------------------------------------------------------------
-// Voice input (uses the browser's own speech recognition, when it has one)
-// ---------------------------------------------------------------------------
-const Recognition = typeof window !== 'undefined'
-  ? window.SpeechRecognition || window.webkitSpeechRecognition
-  : null
-
-const VOICE_ERRORS = {
-  'not-allowed': 'The microphone is blocked. Allow it in your browser to talk to me.',
-  'service-not-allowed': 'The microphone is blocked. Allow it in your browser to talk to me.',
-  'no-speech': "I didn't hear anything. Tap the microphone and try again.",
-  'audio-capture': "I couldn't find a microphone.",
-  network: 'Voice typing needs an internet connection. You can still type.',
-}
-
-function VoiceButton({ onText, onError, disabled }) {
-  const [listening, setListening] = useState(false)
-  const recognition = useRef(null)
-  if (!Recognition) return null // this browser can't do it: no button at all
-
-  function toggle() {
-    if (listening) { recognition.current?.stop(); return }
-    const rec = new Recognition()
-    rec.lang = navigator.language || 'en-US'
-    rec.interimResults = true
-    rec.onresult = (e) => onText(Array.from(e.results).map((r) => r[0].transcript).join(' '))
-    rec.onerror = (e) => onError(VOICE_ERRORS[e.error] || "Voice typing didn't work this time. You can still type.")
-    rec.onend = () => setListening(false)
-    recognition.current = rec
-    onError('')
-    rec.start()
-    setListening(true)
-  }
-
-  return (
-    <motion.button type="button" onClick={toggle} disabled={disabled} whileTap={{ scale: 0.9 }}
-      aria-label={listening ? 'Stop listening' : 'Speak instead of typing'} aria-pressed={listening}
-      className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-muted hover:bg-white/10 hover:text-head disabled:opacity-40">
-      {listening && (
-        <motion.span className="absolute inset-0 rounded-full" style={{ boxShadow: glow(NEON.sea, 0.9) }}
-          animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.2, repeat: Infinity }} />
-      )}
-      🎤
-    </motion.button>
-  )
-}
-
-// ---------------------------------------------------------------------------
 export default function Composer({ onSend, busy, locked, inputRef, autoFocus = false, examples = [] }) {
   const [text, setText] = useState('')
   const [source, setSource] = useState('me')
-  const [voiceError, setVoiceError] = useState('')
+  const [voiceError, setVoiceError] = useState(null) // {message, steps?} or null
 
   async function send(message = text, who = source) {
     if (!message.trim() || busy || locked) return
@@ -102,14 +55,27 @@ export default function Composer({ onSend, busy, locked, inputRef, autoFocus = f
             </select>
           </label>
           <span className="flex-1" />
-          <VoiceButton onText={setText} onError={setVoiceError} disabled={busy || locked} />
+          <VoiceButton text={text} setText={setText} onError={setVoiceError} disabled={busy || locked} inputRef={inputRef} />
           <motion.button whileTap={{ scale: 0.92 }} disabled={busy || locked || !text.trim()} aria-label="Send"
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-sea text-lg font-bold text-ink transition-opacity disabled:bg-white/10 disabled:text-muted/70">
             ↑
           </motion.button>
         </div>
       </form>
-      {voiceError && <p className="mt-2 px-2 text-sm text-bad" role="alert">🎤 {voiceError}</p>}
+      {voiceError && (
+        <div className="mt-2 flex items-start gap-2 px-2 text-sm text-bad" role="alert">
+          <div className="min-w-0 flex-1">
+            <p>🎤 {voiceError.message}</p>
+            {voiceError.steps && (
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-muted">
+                {voiceError.steps.map((step) => <li key={step}>{step}</li>)}
+              </ol>
+            )}
+          </div>
+          <button type="button" onClick={() => setVoiceError(null)} aria-label="Close this message"
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted hover:bg-white/10 hover:text-head">✕</button>
+        </div>
+      )}
 
       {/* Example chips: one tap sends them (each with its own "who said it"). */}
       {examples.length > 0 && (
