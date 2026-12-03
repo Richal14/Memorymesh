@@ -421,8 +421,9 @@ def create_app(db_path: str | None = None, writes_per_minute: int | None = None,
                 "service": config.llm_base_url().split("/")[2] if "//" in config.llm_base_url() else "",
                 "last_reader_error": service.LAST_AI_ERROR or None,
             },
-            # Voice typing for iPhones/Firefox (a GROQ_API_KEY is set; never the key).
-            "voice": {"configured": config.voice_configured(), "model": config.voice_model()},
+            # Voice typing for iPhones/Firefox: which service is set up (never its keys).
+            "voice": {"configured": config.voice_configured(), "service": config.voice_service() or None,
+                      "last_error": voice.LAST_ERROR or None},
         }
 
     @app.get("/transcribe")

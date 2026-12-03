@@ -93,9 +93,32 @@ def groq_api_key() -> str:
     return os.getenv("GROQ_API_KEY", "").strip()
 
 
+def cloudflare_account_id() -> str:
+    """Cloudflare account ID for Workers AI speech-to-text (set on Render only)."""
+    return os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+
+
+def cloudflare_api_token() -> str:
+    """Cloudflare API token with Workers AI permission (secret; set on Render only)."""
+    return os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+
+
+def voice_service() -> str:
+    """Which service turns recordings into text: "cloudflare", "groq" or "" (none).
+
+    Cloudflare first: its free allowance comes back every day. Both run the
+    same Whisper model, so the results are the same.
+    """
+    if cloudflare_account_id() and cloudflare_api_token():
+        return "cloudflare"
+    if groq_api_key():
+        return "groq"
+    return ""
+
+
 def voice_configured() -> bool:
     """True when recorded voice can be turned into text on this server."""
-    return bool(groq_api_key())
+    return bool(voice_service())
 
 
 def voice_model() -> str:

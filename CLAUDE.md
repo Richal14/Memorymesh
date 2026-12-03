@@ -118,7 +118,7 @@ memorymesh/
   ratelimit.py          RateLimiter (per visitor address, per minute) + client_address
   notes.py              Notes (sentences no pattern fits): is_filler, note_subject, note_parts
   engine.py             add_fact(conn, fact): look up, decide, save, log in one transaction
-  voice.py              transcribe(audio, type, lang): Groq Whisper speech-to-text for
+  voice.py              transcribe(audio, type, lang): Whisper (Cloudflare or Groq) for
                         the mic's "record" way; VoiceError = friendly message; no storage
   llm.py                Optional LLM engine: decide() asks an OpenAI-compatible API,
                         validates the JSON reply strictly, raises LLMError on any problem
@@ -151,7 +151,7 @@ tests/
   test_notes.py         Note words/opposites, note decisions, note subjects, filler, chat offline
   test_ai_reader.py     extract_with_llm with a FakeClient: several facts, grounding, broken
                         replies, chat AI → patterns → note, no AI call without a key
-  test_voice.py         /transcribe with a fake Groq client: formats, languages, limits,
+  test_voice.py         /transcribe with fake Cloudflare/Groq: formats, languages, limits,
                         no key (503), friendly errors, nothing stored
   test_pg.py            pg helpers; REAL PostgreSQL tests run only if
                         MEMORYMESH_TEST_DATABASE_URL is set (random visitor, cleaned up)
@@ -281,8 +281,11 @@ benchmark_results.json  Benchmark scores the test compares against
   "🎤 I speak" (en-IN / hi-IN / kn-IN, localStorage `mm-voice-lang`), words appear
   while speaking; Android uses continuous=false (it repeats words otherwise).
   "record" = MediaRecorder (iOS/Safari: audio/mp4; Chrome webm; Firefox ogg) →
-  `POST /transcribe?lang=` (raw audio body) → `voice.py` → Groq Whisper
-  (`GROQ_API_KEY`, Render only; `whisper-large-v3-turbo`). Never stored; silence is
+  `POST /transcribe?lang=` (raw audio body) → `voice.py` → Whisper large-v3-turbo on
+  Cloudflare Workers AI (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, JSON with
+  base64 audio, reply in `result.text`; used first, free daily) or Groq
+  (`GROQ_API_KEY`). Render only. `/health` `voice` shows the service + a scrubbed
+  `last_error`. (Groq's sign-up page failed for the owner, hence Cloudflare.) Never stored; silence is
   never uploaded. AudioContext is made INSIDE the tap (iOS). If the analyser hears
   exact zeros for 1.5 s it's distrusted (some phones), then only tap / 30 s stop.
   No Groq key → Safari/iOS fall back to their built-in recognition; no way at all →

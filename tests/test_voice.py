@@ -62,6 +62,7 @@ def test_iphone_recording_becomes_text(client, groq):
     assert call["file"] == ("voice.mp4", AUDIO, "audio/mp4")
     assert call["language"] == "en"
     assert call["model"] == "whisper-large-v3-turbo"
+    assert client.get("/health").json()["voice"]["service"] == "groq"
 
 
 @pytest.mark.parametrize("content_type, name", [
@@ -147,3 +148,64 @@ def test_transcribing_does_not_remember_anything_by_itself(client, groq):
     """The text goes back to the box; only pressing send remembers it."""
     send(client)
     assert client.get("/topics").json() == []
+
+
+# ---------------------------------------------------------------------------
+# Cloudflare Workers AI (used first when its two settings are present)
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def cloudflare(monkeypatch):
+    """Pretend Cloudflare is set up and capture what would be sent to it."""
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct123")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "cf-secret-token")
+    calls = []
+    reply = {"result": {"text": " Ich bin hier "}, "success": True}
+
+    def fake_post(url, token, body):
+        calls.append({"url": url, "token": token, "body": body})
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(voice, "cloudflare_post", fake_post)
+    return calls
+
+
+def test_cloudflare_turns_a_recording_into_text(client, cloudflare):
+    import base64
+    response = send(client, lang="kn")
+    assert response.status_code == 200
+    assert response.json() == {"text": "Ich bin hier"}  # spaces trimmed
+    call = cloudflare[0]
+    assert call["url"].endswith("/accounts/acct123/ai/run/@cf/openai/whisper-large-v3-turbo")
+    assert call["token"] == "cf-secret-token"
+    assert base64.b64decode(call["body"]["audio"]) == AUDIO
+    assert call["body"]["language"] == "kn"
+
+
+def test_cloudflare_is_preferred_over_groq(client, cloudflare, groq):
+    assert send(client).status_code == 200
+    assert len(cloudflare) == 1 and groq.calls == []
+    assert client.get("/health").json()["voice"]["service"] == "cloudflare"
+
+
+def test_cloudflare_needs_both_settings(client, monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct123")
+    assert client.get("/transcribe").json()["available"] is False
+
+
+def test_cloudflare_failure_is_friendly_and_health_explains_safely(client, monkeypatch, cloudflare):
+    def broken(url, token, body):
+        raise RuntimeError(f"403 bad token {token} for account acct123")
+    monkeypatch.setattr(voice, "cloudflare_post", broken)
+    response = send(client)
+    assert response.status_code == 422
+    assert "try again" in response.json()["detail"]
+    last = client.get("/health").json()["voice"]["last_error"]
+    assert "403" in last["error"]
+    assert "cf-secret-token" not in str(last) and "acct123" not in str(last)
+
+
+def test_cloudflare_unsuccessful_reply(client, monkeypatch, cloudflare):
+    monkeypatch.setattr(voice, "cloudflare_post", lambda url, token, body: {"success": False, "errors": [{}]})
+    assert send(client).status_code == 422
