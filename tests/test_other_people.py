@@ -68,6 +68,21 @@ def test_questions_about_my_sister_find_her(conn):
     assert "Infosys" in service.chat(conn, "Where do I work?")["answer"]["answer"]
 
 
+@pytest.mark.parametrize("sentence", [
+    "my best friend Meera is a doctor in Chennai",  # was You / best_friend_meera (live)
+    "my sister is a doctor",
+])
+def test_my_relation_is_x_is_not_an_attribute_of_mine(conn, sentence):
+    [result] = service.chat(conn, sentence)["results"]
+    assert result["memory"]["subject"] != "You"
+    assert "friend" not in result["memory"]["attribute"] and "sister" not in result["memory"]["attribute"]
+
+
+def test_my_things_still_work():
+    parsed = parse_sentence("my favourite colour is blue", "You", TODAY)
+    assert (parsed.subject, parsed.attribute, parsed.value) == ("You", "favourite colour", "blue")
+
+
 # --- The AI reader ------------------------------------------------------------------
 @pytest.mark.parametrize("ai_said", ["your sister", "Your sister", "You's sister", "my sister", "sister"])
 def test_the_ais_ways_of_naming_the_sister_are_all_accepted(ai_said):

@@ -285,6 +285,12 @@ DEPENDENCY_PATTERNS = [
 ]
 
 
+def is_relation(words: str) -> bool:
+    """True for "sister", "best friend Meera", "little brother": a person, not a topic."""
+    from memorymesh.notes import RELATION_ADJECTIVES, RELATIONS  # notes imports parser too
+    return bool(re.fullmatch(rf"(?i)(?:(?:{RELATION_ADJECTIVES}) )?(?:{RELATIONS})(?: \w+)?", words.strip()))
+
+
 def _possessive(name: str) -> str:
     """"Richal" -> "Richal's", the speaker "You" -> "Your"."""
     if name == SPEAKER:
@@ -368,6 +374,10 @@ def parse_sentence(sentence: str, name: str, today: date | None = None) -> Parse
         if not match:
             continue
         groups = match.groupdict()
+        if attribute is None and not groups.get("s") and is_relation(groups["a"]):
+            # "my sister is a doctor" is about the sister, not the speaker's
+            # "sister" attribute: let the other patterns (or the AI) read it.
+            continue
         subject = resolve_subject(groups.get("s") or "I", name)
         value = groups["v"].strip(" .!?,;:\"'")
         if attribute is None:  # the sentence named its own attribute
