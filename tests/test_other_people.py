@@ -105,6 +105,23 @@ def test_the_health_reason_says_which_check_failed_without_the_words():
     assert "Priya" not in str(error.value) and "TCS" not in str(error.value)
 
 
+def test_the_ais_job_format_with_as_is_accepted(conn, monkeypatch):
+    """Seen live: the AI answered works_at "Chennai as a doctor" ("as" wasn't typed)."""
+    sentence = "my best friend Meera is a doctor in Chennai"
+    client = FakeClient(reply(fact("Meera", "works_at", "Chennai as a doctor")))
+    monkeypatch.setattr(llm, "make_client", lambda: client)
+    [result] = service.chat(conn, sentence, use_llm=True)["results"]
+    assert (result["understood_by"], result["memory"]["subject"]) == ("ai", "Meera")
+
+
+def test_the_ai_still_cannot_invent_a_job_with_as():
+    client = FakeClient(reply(fact("Meera", "works_at", "Apollo as a doctor")))
+    from memorymesh.parser import ParseError
+    with pytest.raises(ParseError) as error:
+        extract_with_llm("my best friend Meera is a doctor in Chennai", "You", TODAY, client)
+    assert "apollo" in str(error.value)  # the AI's invented word is named for /health
+
+
 def test_ai_subject_still_refuses_invented_people():
     assert ai_subject("Priya", SISTER, "You") is None
     assert ai_subject("your brother", SISTER, "You") is None  # no "my brother" was typed

@@ -509,6 +509,8 @@ Rules:
   "my sister got a job at TCS" -> subject "my sister" (NOT NAME, NOT "your sister").
   A named person stays by name: "my friend Ravi lives in Goa" -> subject "Ravi".
 - "got a job at X" / "started working at X" -> attribute works_at, value "X".
+- "Meera is a doctor in Chennai" (no company named) -> attribute description,
+  value "a doctor in Chennai". works_at is only for a company or organisation.
 - attribute: short snake_case. Use one of these when it fits: lives_in, works_at,
   drinks, diet, likes, dislikes, speaks, age, hometown, allergic_to, runs, owns,
   description (what someone or something is like, e.g. kind, a doctor, tall).
@@ -533,6 +535,9 @@ def _stem(word: str) -> str:
     return word[:-1] if len(word) > 3 and word.endswith("s") else word
 
 
+GLUE_WORDS = {"a", "an", "the", "as"}
+
+
 def grounded(value: str, sentence: str) -> bool:
     """True when every meaningful word of `value` appears in what was typed.
 
@@ -540,7 +545,9 @@ def grounded(value: str, sentence: str) -> bool:
     invent them ("Riya is kind" can't come back as "Riya is a nurse").
     """
     typed = {_stem(w) for w in re.findall(r"[\w.']+", sentence.lower())}
-    words = [w for w in re.findall(r"[\w.']+", value.lower()) if w not in {"a", "an", "the"}]
+    # Little joining words don't add information: the AI may write "TCS as a
+    # tester" (our own format for jobs) even when "as" wasn't typed.
+    words = [w for w in re.findall(r"[\w.']+", value.lower()) if w not in GLUE_WORDS]
     return bool(words) and all(_stem(w) in typed for w in words)
 
 
@@ -611,7 +618,8 @@ def why_dropped(item, sentence: str, name: str) -> str:
     if not grounded(value, sentence):
         # Only the AI's OWN extra words: by definition the visitor didn't type them.
         typed = {_stem(w) for w in re.findall(r"[\w.']+", sentence.lower())}
-        extra = [w for w in re.findall(r"[\w.']+", value.lower()) if _stem(w) not in typed]
+        extra = [w for w in re.findall(r"[\w.']+", value.lower())
+                 if _stem(w) not in typed and w not in GLUE_WORDS]
         return f"{attribute}: value has untyped words {extra[:4]}"
     return "other"
 
