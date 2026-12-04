@@ -132,8 +132,13 @@ PATTERNS = [
     (rf"{S} (?:am |is |are |was )?(?:living|staying|based) in {V}", "lives_in"),
     (rf"{S} (?:live|lives|lived|stay|stays|stayed) in {V}", "lives_in"),
     (rf"{S} (?:am|is|are|was) an? (?P<role>.+?) (?:at|for) {V}", "works_at"),
+    # Before the plain "works at" pattern, which would read the subject as "Ravi started".
+    (rf"{S} (?:started|starts|began) (?:a job |work |working |a new job )?(?:at|with|for) {V}", "works_at"),
     (rf"{S} (?:am |is |are )?(?:work|works|worked|working) (?:at|for|in) {V}", "works_at"),
     (rf"{S} (?:joined|joins) {V}", "works_at"),
+    # "My sister got a job at TCS", "Ravi started working at Wipro", "got hired by"
+    (rf"{S} (?:got|gets|found|landed) (?:a |an |her |his |their |my )?(?:new )?job (?:at|with|in) {V}", "works_at"),
+    (rf"{S} (?:got|was|were) hired (?:at|by) {V}", "works_at"),
     (rf"{S} (?:am|is|are) (?P<v>(?:a )?(?:vegetarian|vegan|pescatarian|non[- ]vegetarian))", "diet"),
     (rf"{S} (?:eat|eats|ate) (?P<v>meat|fish|chicken|eggs|beef|pork)", "diet"),
     (rf"{S} (?:drink|drinks|drank) {V}", "drinks"),
@@ -252,6 +257,10 @@ def resolve_subject(subject: str, name: str) -> str:
     lower = subject.lower()
     if lower in {"i", "me", "my", "myself"}:
         return name
+    # "my friend Ravi" / "my best friend Ravi" is about Ravi: file it under the name.
+    named = re.fullmatch(r"(?i)my (?:\w+ ){1,2}((?-i:[A-Z][a-z]+))", subject)
+    if named:
+        return named.group(1)
     if lower.startswith("my "):
         return f"{_possessive(name)} {subject[3:]}"
     return subject
@@ -486,6 +495,10 @@ Reply with ONLY a JSON object:
 Rules:
 - One sentence can hold several facts: "Riya is kind and lives in Pune" gives two.
 - subject: who or what the fact is about (a name as written, or NAME).
+  For the speaker's family, friends or things, copy their words exactly:
+  "my sister got a job at TCS" -> subject "my sister" (NOT NAME, NOT "your sister").
+  A named person stays by name: "my friend Ravi lives in Goa" -> subject "Ravi".
+- "got a job at X" / "started working at X" -> attribute works_at, value "X".
 - attribute: short snake_case. Use one of these when it fits: lives_in, works_at,
   drinks, diet, likes, dislikes, speaks, age, hometown, allergic_to, runs, owns,
   description (what someone or something is like, e.g. kind, a doctor, tall).
@@ -521,6 +534,30 @@ def grounded(value: str, sentence: str) -> bool:
     return bool(words) and all(_stem(w) in typed for w in words)
 
 
+def ai_subject(subject: str, sentence: str, name: str) -> str | None:
+    """Who an AI fact is about, filed the same way the patterns file it.
+
+    "I" -> the speaker; "my sister" -> "Your sister" (or "Richal's sister"), so a
+    sister's job is never filed under the speaker. The AI often answers "your
+    sister" or "You's sister" even though the person typed "my sister": that is
+    the same person, so we accept it when "my <relation>" really was typed.
+    None = someone who isn't in the sentence (invented).
+    """
+    subject = subject.strip()
+    lower = subject.lower()
+    if lower in SELF_WORDS or lower == name.lower():
+        return name
+    # "my sister" / "your sister" / "You's sister" / "Richal's sister" -> the relation.
+    owners = ["my", "your", "you's", re.escape(name.lower()) + "'s?", re.escape(name.lower()) + "'"]
+    owned = re.fullmatch(rf"(?:{'|'.join(owners)})\s+(.+)", lower)
+    relation = owned.group(1) if owned else lower
+    if re.search(rf"\bmy\s+{re.escape(relation)}\b", sentence.lower()):
+        return resolve_subject("my " + relation, name)
+    if not grounded(subject, sentence):
+        return None
+    return subject[:1].upper() + subject[1:]  # "riya" -> "Riya" on the cards
+
+
 def check_ai_fact(item, sentence: str, name: str) -> Parsed | None:
     """One fact from the AI, checked strictly. None = not trustworthy, dropped."""
     if not isinstance(item, dict):
@@ -530,12 +567,9 @@ def check_ai_fact(item, sentence: str, name: str) -> Parsed | None:
     value = str(item.get("value") or "").strip().rstrip(".")
     if not (subject and value and ATTRIBUTE_NAME.fullmatch(attribute)):
         return None
-    if subject.lower() in SELF_WORDS or subject.lower() == name.lower():
-        subject = name
-    elif not grounded(subject, sentence):
+    subject = ai_subject(subject, sentence, name)
+    if subject is None:
         return None  # a person or thing that isn't in the sentence
-    else:
-        subject = subject[:1].upper() + subject[1:]  # "riya" -> "Riya" on the cards
     if not grounded(value, sentence):
         return None  # words that weren't typed: invented
     context = str(item.get("context") or "general").strip().lower() or "general"

@@ -13,7 +13,7 @@ from datetime import date
 
 from memorymesh import config, db, dependencies, llm, temporal
 from memorymesh.models import ACTIVE, SPEAKER, SUPERSEDED, Memory
-from memorymesh.parser import extract_context
+from memorymesh.parser import _possessive, extract_context
 from memorymesh.phrasing import SPEAKER_NAME, context_phrase, friendly_date, sentence, who
 from memorymesh.rules import day, normalize
 
@@ -66,6 +66,11 @@ def find_subject(question: str, subjects: list[str], name: str) -> str | None:
         for s in subjects:
             if s == SPEAKER:
                 return s
+    # "Where does my sister work?" -> the subject "Your sister" (or "Richal's sister").
+    owner = normalize(_possessive(name)) + " "
+    for s in subjects:
+        if normalize(s).startswith(owner) and f" my {normalize(s)[len(owner):]} " in padded:
+            return s
     mentioned = [s for s in subjects if normalize(s) and f" {normalize(s)} " in padded]
     if mentioned:
         return max(mentioned, key=len)

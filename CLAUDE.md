@@ -427,6 +427,12 @@ benchmark_results.json  Benchmark scores the test compares against
   it right after a name fact, so later cards say "Asha lives in Pune". `ask.find_subject`
   maps "Asha" in a question to "You". Each visitor has their own name.
 - `parser.looks_valid` lets "You"/"Your …" through the pronoun guard.
+- Other people are filed under THEM: "my sister …" → "Your sister" (patterns, AI and
+  notes alike); "my friend Ravi …" → "Ravi" (`resolve_subject`). The AI often answers
+  "your sister" / "You's sister": `parser.ai_subject` accepts that when "my sister" was
+  typed (it used to fail the grounding check → a note under "you"). Notes use
+  `notes.RELATIONS`. "Where does my sister work?" → `ask.find_subject` maps "my X".
+  Job patterns: "got a job at", "started working at", "got hired by" → works_at.
 
 ### Speed (live site)
 
