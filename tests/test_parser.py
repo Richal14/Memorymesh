@@ -164,3 +164,36 @@ def test_dependency_sentences(sentence, subject, attribute, value, depends_on):
     assert (parsed.subject, parsed.attribute, parsed.value, parsed.depends_on) == (
         subject, attribute, value, depends_on,
     )
+
+
+# --- "moved to" + a version number is an upgrade, not a new address ----------------
+# Found while recording the demo video: "Server A moved to Python 3.12" was saved as
+# where Server A lives, so the Library X dependency warning never appeared.
+@pytest.mark.parametrize("sentence, subject, value", [
+    ("Server A moved to Python 3.12", "Server A", "Python 3.12"),
+    ("Server B switched to Node 20.1", "Server B", "Node 20.1"),
+    ("The app moved over to Java 21.0.2", "The app", "Java 21.0.2"),
+])
+def test_moved_to_a_version_is_what_it_runs(sentence, subject, value):
+    parsed = parse_sentence(sentence, "Richal")
+    assert (parsed.subject, parsed.attribute, parsed.value) == (subject, "runs", value)
+
+
+@pytest.mark.parametrize("sentence, value", [
+    ("I moved to Pune", "Pune"),
+    ("Asha moved back to Sector 21", "Sector 21"),  # a number, but not a version
+    ("Ravi shifted to New Delhi", "New Delhi"),
+])
+def test_moved_to_a_place_is_still_where_you_live(sentence, value):
+    parsed = parse_sentence(sentence, "Richal")
+    assert (parsed.attribute, parsed.value) == ("lives_in", value)
+
+
+def test_moved_to_a_new_version_warns_the_things_that_depend_on_it():
+    from memorymesh import db, service
+    conn = db.connect(":memory:")
+    service.chat(conn, "Server A runs Python 3.10")
+    service.chat(conn, "Library X needs Python 3.10 on Server A")
+    [result] = service.chat(conn, "Server A moved to Python 3.12")["results"]
+    assert result["decision"]["action"] == "REPLACE"
+    assert "Library X" in result["warnings"][0]["message"]

@@ -128,6 +128,9 @@ PATTERNS = [
     (rf"my (?P<a>[\w ]+?) (?:is|was|are) {V}", None),
     (rf"the (?P<a>[\w ]+?) of {S} (?:is|was|are) {V}", None),
     (rf"{S}'s (?P<a>[\w ]+?) (?:is|was|are) {V}", None),
+    # "Server A moved to Python 3.12" is an upgrade, not a new address: a value that
+    # ends in a version number (3.12, 20.1.0) is software. Must come before "moved to".
+    (rf"{S} (?:moved|switched|shifted) (?:over |back )?to (?P<v>[A-Za-z][\w+#.\- ]*? v?\d+(?:\.\d+)+)", "runs"),
     (rf"{S} (?:moved|relocated|shifted) (?:back )?to {V}", "lives_in"),
     (rf"{S} (?:am |is |are |was )?(?:living|staying|based) in {V}", "lives_in"),
     (rf"{S} (?:live|lives|lived|stay|stays|stayed) in {V}", "lives_in"),
