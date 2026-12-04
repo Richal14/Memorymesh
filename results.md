@@ -94,4 +94,4 @@ rules only (no AI, no internet).
 .\.venv\Scripts\python.exe -m memorymesh.benchmark
 ```
 
-The stories are in `memorymesh/scenarios.py`; the naive memory is `memorymesh/naive.py`. This run took 82 ms. `tests/test_benchmark.py` re-runs the benchmark and fails if these numbers are out of date.
+The stories are in `memorymesh/scenarios.py`; the naive memory is `memorymesh/naive.py`. This run took 69 ms. `tests/test_benchmark.py` re-runs the benchmark and fails if these numbers are out of date.

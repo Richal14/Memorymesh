@@ -89,6 +89,22 @@ def test_the_ais_ways_of_naming_the_sister_are_all_accepted(ai_said):
     assert ai_subject(ai_said, SISTER, "You") == "Your sister"
 
 
+@pytest.mark.parametrize("ai_said", ["Meera", "Your best friend, Meera", "your best friend Meera",
+                                     "my best friend Meera", "Meera (your best friend)"])
+def test_a_named_friend_is_filed_under_her_name(ai_said):
+    sentence = "my best friend Meera is a doctor in Chennai"
+    assert ai_subject(ai_said, sentence, "You") == "Meera"
+
+
+def test_the_health_reason_says_which_check_failed_without_the_words():
+    from memorymesh.parser import ParseError
+    client = FakeClient(reply(fact("Priya", "works_at", "TCS")))
+    with pytest.raises(ParseError) as error:
+        extract_with_llm(SISTER, "You", TODAY, client)
+    assert "subject not in your words" in str(error.value)
+    assert "Priya" not in str(error.value) and "TCS" not in str(error.value)
+
+
 def test_ai_subject_still_refuses_invented_people():
     assert ai_subject("Priya", SISTER, "You") is None
     assert ai_subject("your brother", SISTER, "You") is None  # no "my brother" was typed

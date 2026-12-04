@@ -553,7 +553,8 @@ def ai_subject(subject: str, sentence: str, name: str) -> str | None:
     the same person, so we accept it when "my <relation>" really was typed.
     None = someone who isn't in the sentence (invented).
     """
-    subject = subject.strip()
+    # "Your best friend, Meera" / "Meera (your best friend)" -> plain words.
+    subject = " ".join(re.sub(r"\(.*?\)|,", " ", subject).split())
     lower = subject.lower()
     if lower in SELF_WORDS or lower == name.lower():
         return name
@@ -561,8 +562,11 @@ def ai_subject(subject: str, sentence: str, name: str) -> str | None:
     owners = ["my", "your", "you's", re.escape(name.lower()) + "'s?", re.escape(name.lower()) + "'"]
     owned = re.fullmatch(rf"(?:{'|'.join(owners)})\s+(.+)", lower)
     relation = owned.group(1) if owned else lower
-    if re.search(rf"\bmy\s+{re.escape(relation)}\b", sentence.lower()):
-        return resolve_subject("my " + relation, name)
+    typed = re.search(rf"\bmy\s+{re.escape(relation)}\b", sentence, re.I)
+    if typed:
+        # Use the words as TYPED, so "my best friend Meera" keeps the capital and
+        # resolve_subject files it under "Meera".
+        return resolve_subject(typed.group(0), name)
     if not grounded(subject, sentence):
         return None
     return subject[:1].upper() + subject[1:]  # "riya" -> "Riya" on the cards
@@ -591,6 +595,24 @@ def check_ai_fact(item, sentence: str, name: str) -> Parsed | None:
     return Parsed(subject, attribute, value, context, valid_from)
 
 
+def why_dropped(item, sentence: str, name: str) -> str:
+    """Which check an AI fact failed, in a few words with nothing the visitor typed."""
+    if not isinstance(item, dict):
+        return "not a fact object"
+    subject = str(item.get("subject") or "").strip()
+    attribute = re.sub(r"[\s-]+", "_", str(item.get("attribute") or "").strip().lower())
+    value = str(item.get("value") or "").strip().rstrip(".")
+    if not (subject and value):
+        return "missing subject or value"
+    if not ATTRIBUTE_NAME.fullmatch(attribute):
+        return "attribute not snake_case"
+    if ai_subject(subject, sentence, name) is None:
+        return "subject not in your words"
+    if not grounded(value, sentence):
+        return "value not in your words"
+    return "other"
+
+
 def extract_with_llm(sentence: str, name: str, today: date | None = None, client=None) -> list[Parsed]:
     """Ask the AI for every fact in a sentence. Only checked facts come back.
 
@@ -613,7 +635,10 @@ def extract_with_llm(sentence: str, name: str, today: date | None = None, client
         raise ParseError("The AI's reply had no list of facts.")
     facts = [f for f in (check_ai_fact(i, sentence, name) for i in items[:MAX_AI_FACTS]) if f]
     if not facts:
-        raise ParseError("The AI found no fact it could back up with your words.")
+        # Say WHICH check failed (for /health), never the words themselves.
+        reasons = sorted({why_dropped(i, sentence, name) for i in items[:MAX_AI_FACTS]})
+        raise ParseError("The AI found no fact it could back up with your words"
+                         + (f" ({'; '.join(reasons)})." if reasons else " (it found none)."))
     for fact in facts:
         if fact.valid_from is None:
             fact.valid_from = date_near(fact.value, sentence, today)
