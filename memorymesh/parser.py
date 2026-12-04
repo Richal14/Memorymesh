@@ -609,7 +609,10 @@ def why_dropped(item, sentence: str, name: str) -> str:
     if ai_subject(subject, sentence, name) is None:
         return "subject not in your words"
     if not grounded(value, sentence):
-        return "value not in your words"
+        # Only the AI's OWN extra words: by definition the visitor didn't type them.
+        typed = {_stem(w) for w in re.findall(r"[\w.']+", sentence.lower())}
+        extra = [w for w in re.findall(r"[\w.']+", value.lower()) if _stem(w) not in typed]
+        return f"{attribute}: value has untyped words {extra[:4]}"
     return "other"
 
 
